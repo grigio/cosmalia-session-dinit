@@ -56,7 +56,7 @@ cd /tmp/cosmalia && sha256sum -c ./*.pkg.tar.zst.sha256
 sudo pacman -U ./*.pkg.tar.zst
 ```
 
-Or build locally with `makepkg -fi`. The package is version-less in the source tree: `pkgver`/`pkgrel` are computed from git tags and commit history (override with `SESSION_VERSION=1.6.3 SESSION_PKGREL=1 makepkg -f`). CI uses `--nodeps` because some dependencies are absent from the build container; on a system with all deps installed `makepkg -fi` works without it.
+Or build locally with `makepkg -fi`. The package is version-less in the source tree: `pkgver`/`pkgrel` are computed from git tags and commit history (override with `SESSION_VERSION=1.6.4 SESSION_PKGREL=1 makepkg -f`). CI uses `--nodeps` because some dependencies are absent from the build container; on a system with all deps installed `makepkg -fi` works without it.
 
 **Without a package:** `./scripts/install.sh` copies the files directly (`--default` also sets the greeter default). The script refuses to overwrite files owned by the package — rebuild it instead.
 
@@ -66,10 +66,10 @@ Nothing edits `/etc/greetd` unless you pass `--default` or run `sudo cosmalia-se
 
 ## Live ISO
 
-A ready-to-boot Artix/dinit live image is attached to every `v*` release (current: **v1.6.3**). It boots dinit → greetd/tuigreet → `cosmalia-session-dinit` using only Artix packages. GRUB/syslinux offer a normal entry and a safe `copytoram=y` fallback for slow USB sticks; neither registers a serial console (avoids bare-metal hangs).
+A ready-to-boot Artix/dinit live image is attached to every `v*` release (current: **v1.6.4**). It boots dinit → greetd/tuigreet → `cosmalia-session-dinit` using only Artix packages. GRUB/syslinux offer a normal entry and a safe `copytoram=y` fallback for slow USB sticks; neither registers a serial console (avoids bare-metal hangs).
 
 ```sh
-gh release download v1.6.3 -R grigio/cosmalia-session-dinit -p '*.iso' -D /tmp/cosmalia-iso
+gh release download v1.6.4 -R grigio/cosmalia-session-dinit -p '*.iso' -D /tmp/cosmalia-iso
 # Replace /dev/sda with your stick; check with lsblk first.
 sudo dd if=/tmp/cosmalia-iso/cosmalia-artix-dinit-*.iso of=/dev/sda \
      bs=1M status=progress conv=nocreat oflag=direct
