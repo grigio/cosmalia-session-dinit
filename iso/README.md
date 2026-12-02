@@ -42,6 +42,14 @@ which is based on CachyOS + systemd + gtkgreet.
   and the installed system. Since those packages have no pacman install
   hook, `customize_airootfs.sh` creates the `chrony` sysuser and
   `/var/lib/chrony` explicitly.
+- **zram swap:** the official Artix `galaxy` packages `zramen` and
+  `zramen-dinit` provide `/usr/bin/zramen` and `/etc/dinit.d/zramen`.
+  `customize_airootfs.sh` enables the service in `boot.d`, appends Cosmalia
+  defaults to `/etc/dinit.d/config/zramen.conf` (compressed swap, capped at
+  8 GiB, quiet at boot) and drops `/etc/sysctl.d/99-cosmalia-zramen.conf`.
+  `cosmalia-postinstall` re-asserts the service symlink on disk, so both the
+  live session and the installed system swap to zram. Check with
+  `cat /proc/swaps` / `dinitctl status zramen`.
 - **Installer:** Artix `calamares` 3.4.2 in offline mode copies the running
   squashfs to disk; Limine is deployed by a small chroot script because
   upstream Calamares does not support it (and dinit has no
@@ -64,15 +72,22 @@ Outputs:
   it as root; `build.sh` chowns it back to you.
 - `<ISO_REPO_DIR>` — local pacman repository with `cosmalia-session-dinit`
   (default `/tmp/opencode/cosmalia-session-dinit-iso/local-repo`)
+- `iso/pkg-cache/` — gitignored pacman cache, reused across rebuilds and
+  chowned back to the invoking user. `build.sh` also reuses the repacked
+  `cosmic-comp-traffic` package from the local repo while its source hash is
+  unchanged.
 
 Nothing is installed on the host: only `mkarchiso` runs via `sudo`. `build.sh`
 works on a copy of `profile/` in `ISO_WORK_DIR` and wipes it first (mkarchiso's
 `_run_once` markers otherwise reuse stale artifacts). Environment overrides:
-`ISO_REPO_DIR`, `ISO_OUT_DIR`, `ISO_WORK_DIR`, `COSMALIA_BROWSER`. The work
-dir must have several GiB free; if `/tmp` is a small tmpfs, use a disk path,
-e.g. `ISO_WORK_DIR=~/iso-build/work ISO_REPO_DIR=~/iso-build/local-repo`.
-`build.sh` injects a build-only `CacheDir` under that work dir so pacman never
-reuses stale packages from the host cache.
+`ISO_REPO_DIR`, `ISO_OUT_DIR`, `ISO_WORK_DIR`, `ISO_PKG_CACHE`, `COSMALIA_BROWSER`.
+The work dir must have several GiB free; if `/tmp` is a small tmpfs, use a disk
+path, e.g. `ISO_WORK_DIR=~/iso-build/work ISO_REPO_DIR=~/iso-build/local-repo`.
+`build.sh` injects a build-only `CacheDir` pointing at `iso/pkg-cache` so pacman
+never reuses stale packages from the host cache. The cache survives the work-dir
+wipe, which is what makes rebuilds fast; set `ISO_PKG_CACHE` to move it
+elsewhere. CI pins `COSMALIA_BROWSER=ungoogled-chromium` to skip the browser
+probe's extra database sync.
 
 The **build-time** pacman.conf uses `SigLevel = Never` and a single mirror per
 repo: the build host may not trust (or has an outdated copy of) the Artix
@@ -87,7 +102,7 @@ package database record; the Artix pacman in the image warns on every call.
 `customize_airootfs.sh` strips that key from `/var/lib/pacman/local/*/desc`.
 
 `cosmic-comp-traffic` is downloaded from the pinned release (`epoch-1.12.0`,
-asset `cosmic-comp-traffic-1.12.0-39-x86_64.pkg.tar.zst`) into `packages/`
+asset `cosmic-comp-traffic-1.12.0-41-x86_64.pkg.tar.zst`) into `packages/`
 (override with `COSMIC_COMP_PKG`). `build.sh` also rewrites any `.PKGINFO`
 dependency `systemd-libs` to `libelogind`: Artix has no `systemd-libs`, and the
 compositor has no direct `libsystemd` need — its `libseat` is linked against
@@ -126,7 +141,9 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
     mkinitcpio drop-in), generates `/etc/machine-id` (the upstream `machineid`
     module is omitted because it calls `systemd-machine-id-setup`), builds a
     normal initramfs for `/boot/vmlinuz-linux`, enables dinit services
-    (`dbus`, `logind`, `NetworkManager`, `greetd`, `qemu-ga`, serial getty),
+    (`dbus`, `logind`, `NetworkManager`, `greetd`, serial getty, `chronyd`,
+    `zramen`) and removes the live-only `qemu-ga` symlink copied with the
+    squashfs,
     deletes `liveuser`, removes any empty `~/.config/dinit.d/boot` left by
     Calamares' skel copy, and rewrites greetd autologin for the new user.
   - The image also ships a real `~/.config/dinit.d/boot` in skel and a patched
@@ -216,13 +233,18 @@ The menu has two entries (both boot dinit and cosmalia-session-dinit):
    (needs ~1.5 GB RAM).
 
 DRM diagnostics (card list + drivers, GPU modules, `lspci -nnk`, filtered
-`dmesg`, sessions) go to `/run/user/1000/cosmalia-session.log`.
+`dmesg`, sessions) go to `/run/user/1000/cosmalia-session.log`. The launcher
+waits for a real GPU with `udevadm settle` (instead of a 20 s sysfs poll) and
+for the compositor's Wayland socket with `inotifywait`, falling back to the old
+polling loops if either tool is missing.
 
 ## dinit notes specific to this image
 
 - `boot` → `system` → `login.target` are provided by `dinit-rc`. Services are
   **enabled with symlinks in `/etc/dinit.d/boot.d/`**; `customize_airootfs.sh`
-  enables `dbus`, `NetworkManager` and `greetd` there.
+  enables `dbus`, `NetworkManager`, `greetd` and `zramen` there. `zramen`
+  waits for `pre-local.target`, so dinit-rc's `sysctl` service has already
+  applied `/etc/sysctl.d/99-cosmalia-zramen.conf` when zram is created.
 - `greetd` has `depends-on = login.target` and `options = runs-on-console`.
   The default `getty` on `tty1` is removed (`/usr/lib/dinit.d/boot.d/agetty`)
   to avoid fighting greetd for the VT; a standalone `serial-getty-ttyS0` is

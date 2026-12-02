@@ -66,6 +66,7 @@ jobs:
           # could go to iso/out/, but CI keeps all artifacts under /tmp.
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE/iso' && \
             SESSION_SRC_DIR='$GITHUB_WORKSPACE' \
+            COSMALIA_BROWSER='ungoogled-chromium' \
             ISO_REPO_DIR='/tmp/cosmalia-iso-repo' \
             ISO_OUT_DIR='/tmp/cosmalia-iso-out' \
             ISO_WORK_DIR='/tmp/cosmalia-iso-work' ./build.sh"

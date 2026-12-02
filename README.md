@@ -78,6 +78,8 @@ sudo sync
 
 Boot stages print `cosmalia:` markers to the console and to `BOOTLOG.TXT` on the `ARCHISO_EFI` partition, so a stall after `squashfs: version 4.0` can be pinpointed. The image also ships an offline Calamares installer ("Install Cosmalia") that copies the live environment to disk and sets up Limine + dinit. See `iso/README.md`.
 
+Both the live image and the installed system use zram swap: the official Artix `galaxy` packages `zramen` + `zramen-dinit` are enabled as the `zramen` dinit service, with Cosmalia config and sysctl defaults. Inspect it with `cat /proc/swaps` and `dinitctl status zramen`.
+
 ---
 
 ## Files Installed
@@ -111,7 +113,9 @@ Started by the launcher / supervised by dinit:
 
 Already covered, no session entry needed: `dbus-daemon` (user bus), `pipewire`/`wireplumber`, `gnome-keyring-daemon` (Secret Service, PAM-unlocked), `gvfs-*`/`xdg-document-portal`, `upower`/`power-profiles-daemon`/`NetworkManager` (system services).
 
-Portals are **D-Bus activated**, not dinit units. The launcher publishes `WAYLAND_DISPLAY` in the D-Bus activation environment and kills stale portals from previous logins. Via `dinitctl --user setenv` it also passes `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`, `XDG_RUNTIME_DIR` and `PATH` — without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks.
+Accessibility is intentionally disabled: the launcher exports `NO_AT_BRIDGE=1` and `QT_ACCESSIBILITY=0`, so GTK/Qt apps cannot D-Bus-activate AT-SPI. Screen readers are not supported. greetd leaves `LANG` unset, so the launcher defaults it to `en_US.UTF-8` (now generated in the live image, with `C.UTF-8` as fallback) to avoid `InvalidLanguage` errors in COSMIC apps.
+
+Portals are **D-Bus activated**, not dinit units. The launcher publishes `WAYLAND_DISPLAY` in the D-Bus activation environment and kills stale portals from previous logins. Via `dinitctl --user setenv` it also passes `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`, `XDG_RUNTIME_DIR`, `PATH`, `NO_AT_BRIDGE` and `QT_ACCESSIBILITY` — without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks.
 
 ```sh
 $ dinitctl --user list
@@ -125,7 +129,7 @@ $ dinitctl --user list
 [{+}     ] cosmic-settings-daemon
 ```
 
-The target is `internal` with `depends-ms` on `noctalia` and `cosmic-settings-daemon`. Services do **not** depend back on it — dinit rejects the cycle; stopping the target stops them. The system manager runs `boot` → `system` → `login.target`, with `greetd`, `dbus`, `NetworkManager` and a serial getty in `/etc/dinit.d/boot.d/`.
+The target is `internal` with `depends-ms` on `noctalia` and `cosmic-settings-daemon`. Services do **not** depend back on it — dinit rejects the cycle; stopping the target stops them. The system manager runs `boot` → `system` → `login.target`, with `greetd`, `dbus`, `NetworkManager` and a serial getty in `/etc/dinit.d/boot.d/`. The launcher does not reload service definitions on every login; after an in-place package upgrade, run `dinitctl --user reload <svc>` explicitly (or restart the session).
 
 **Permissions to be aware of:**
 

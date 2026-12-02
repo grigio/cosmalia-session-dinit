@@ -23,6 +23,27 @@ EOF
 chmod 0644 /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.cosmic.service
 
 # ---------------------------------------------------------------------------
+# cosmic-comp-traffic ships the COSMIC settings defaults as directories
+# (defaults/keybindings.ron, tiling_exception_defaults/tiling-exceptions.ron),
+# but cosmic-config reads the keys "defaults" and "tiling_exception_defaults"
+# as RON *files* at <id>/v1/<key>. That mismatch logs
+# 'GetKey("defaults", IsADirectory)' and drops all default keybindings.
+# Flatten them to the paths the compositor (and cosmic-settings) actually read.
+# ---------------------------------------------------------------------------
+shortcuts=/usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1
+if [[ -d "$shortcuts/defaults" && -f "$shortcuts/defaults/keybindings.ron" ]]; then
+    mv -f "$shortcuts/defaults/keybindings.ron" "$shortcuts/defaults.ron"
+    rmdir "$shortcuts/defaults"
+    mv -f "$shortcuts/defaults.ron" "$shortcuts/defaults"
+fi
+rules=/usr/share/cosmic/com.system76.CosmicSettings.WindowRules/v1
+if [[ -d "$rules/tiling_exception_defaults" && -f "$rules/tiling_exception_defaults/tiling-exceptions.ron" ]]; then
+    mv -f "$rules/tiling_exception_defaults/tiling-exceptions.ron" "$rules/tiling_exception_defaults.ron"
+    rmdir "$rules/tiling_exception_defaults"
+    mv -f "$rules/tiling_exception_defaults.ron" "$rules/tiling_exception_defaults"
+fi
+
+# ---------------------------------------------------------------------------
 # pacman works in the live system (signed packages from Artix repos only).
 # ---------------------------------------------------------------------------
 pacman-key --init
@@ -88,6 +109,37 @@ if [[ -x /usr/bin/chronyd && -f /etc/dinit.d/chronyd ]]; then
     ln -sfn ../chronyd /etc/dinit.d/boot.d/chronyd
 fi
 
+# ---------------------------------------------------------------------------
+# zram swap: Artix galaxy ships zramen and its dinit service, but the service
+# is not enabled by the package. Append our values to the package's commented
+# (backup) config — later assignments win, and this keeps working if upstream
+# edits the reference comments — then link the service into boot.d.
+# ---------------------------------------------------------------------------
+if [[ -x /usr/bin/zramen && -f /etc/dinit.d/zramen ]]; then
+    cat >>/etc/dinit.d/config/zramen.conf <<'EOF'
+
+# Cosmalia defaults (appended by customize_airootfs.sh).
+ZRAM_COMP_ALGORITHM=zstd
+ZRAM_PRIORITY=32767
+ZRAM_SIZE=100
+ZRAM_MAX_SIZE=8192
+ZRAMEN_QUIET=1
+ZRAMEN_SWAPON_DISCARD=both
+EOF
+    ln -sfn ../zramen /etc/dinit.d/boot.d/zramen
+
+    # Recommended zram tuning. dinit-rc's `sysctl` service runs
+    # `sysctl --system` before pre-local.target, which zramen waits for.
+    install -d -m 0755 /etc/sysctl.d
+    cat >/etc/sysctl.d/99-cosmalia-zramen.conf <<'EOF'
+vm.swappiness = 180
+vm.watermark_boost_factor = 0
+vm.watermark_scale_factor = 125
+vm.page-cluster = 0
+EOF
+    chmod 0644 /etc/sysctl.d/99-cosmalia-zramen.conf
+fi
+
 # Noctalia's idle/lock integration must not suspend a live USB stick.
 install -d -m 0755 /etc/elogind/logind.conf.d
 cat >/etc/elogind/logind.conf.d/99-cosmalia.conf <<'EOF'
@@ -136,6 +188,8 @@ chmod 0755 /usr/local/bin/cosmalia-installer \
 # Calamares offers English as a language; generate its locale explicitly so
 # the installed system can pick it too.
 if [[ -f /etc/locale.gen ]]; then
-    sed -i 's|^#en_US.UTF-8 UTF-8$|en_US.UTF-8 UTF-8|' /etc/locale.gen
-    locale-gen >/dev/null 2>&1 || true
+    # The shipped /etc/locale.gen has trailing spaces after "UTF-8"; anchor
+    # only on the comment prefix so this actually enables the entry.
+    sed -i 's|^#en_US\.UTF-8 UTF-8[[:space:]]*$|en_US.UTF-8 UTF-8|' /etc/locale.gen
+    grep -q '^en_US\.UTF-8 UTF-8' /etc/locale.gen && locale-gen >/dev/null 2>&1 || true
 fi

@@ -112,3 +112,10 @@ os-prober
 # customize_airootfs.sh does that explicitly.
 chrony
 chrony-dinit
+
+# --- zram swap (Artix galaxy, official packages) ----------------------------
+# zramen creates a compressed swap device; zramen-dinit supplies the dinit
+# service (/etc/dinit.d/zramen). The package does not enable the service, so
+# customize_airootfs.sh links it into boot.d and applies Cosmalia defaults.
+zramen
+zramen-dinit

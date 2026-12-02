@@ -94,6 +94,12 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - **Artix only:** `system`/`world`/`galaxy` + local `[cosmalia]`. No Arch repos
   or packages. `mkarchiso` is vendored in `iso/tools/` and prefers Artix
   `basestrap`/`artix-chroot` (`artools-base`) over `pacstrap`/`arch-chroot`.
+- **Official packages first:** use Artix packages (including dinit service
+  packages) over AUR/AURIS copies; build a local `[cosmalia]` package only when
+  no Artix package exists. Example: zram swap uses `zramen` + `zramen-dinit`
+  from `[galaxy]`; the service ships disabled, so `customize_airootfs.sh`
+  enables it in `boot.d` with config/sysctl defaults and `cosmalia-postinstall`
+  re-asserts the symlink on the installed system.
 - Boot chain: initramfs → `switch_root /sbin/init` (→ `dinit-init`) → dinit →
   greetd + tuigreet on vt1 → autologin `liveuser` → `/usr/bin/cosmalia-session`
   → user dinit `cosmalia-session.target`.

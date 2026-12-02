@@ -20,12 +20,17 @@ SOURCE_PROFILE="$ISO_DIR/profile"
 REPO_DIR="${ISO_REPO_DIR:-/tmp/opencode/cosmalia-session-dinit-iso/local-repo}"
 OUT_DIR="${ISO_OUT_DIR:-$SRC_DIR/iso/out}"
 WORK_DIR="${ISO_WORK_DIR:-/tmp/opencode/cosmalia-artix-dinit-iso-work}"
+# Package cache lives in the gitignored iso/pkg-cache (outside the wiped work
+# dir) so rebuilds reuse already-downloaded packages. mkarchiso creates files
+# there as root; build.sh hands it back to the invoking user at the end.
+PKG_CACHE_DIR="${ISO_PKG_CACHE:-$ISO_DIR/pkg-cache}"
 # Work on a copy: generated pacman.conf / package list never touch the source.
 PROFILE="$WORK_DIR/profile"
 
-# Guard: packages and mkarchiso scratch must stay outside the source checkout
-# (no root-owned build debris in git). The finished ISO is the one exception:
-# it belongs in "$SRC_DIR/iso/out", which is gitignored.
+# Guard: generated packages and mkarchiso scratch must stay outside the source
+# checkout (no root-owned build debris in git). Two exceptions, both gitignored
+# and both chowned back to the invoking user: the finished ISO in iso/out and
+# the reusable package cache in iso/pkg-cache.
 SRC_REAL="$(realpath -m -- "$SRC_DIR")"
 ISO_OUT_REAL="$SRC_REAL/iso/out"
 OUT_REAL="$(realpath -m -- "$OUT_DIR")"
@@ -66,7 +71,7 @@ mkdir -p "$REPO_DIR" "$OUT_DIR"
 # mkarchiso uses _run_once markers in the work dir; reuse would silently skip
 # the changed profile files. This directory is build-only scratch space.
 "${SUDO[@]}" rm -rf "$WORK_DIR"
-mkdir -p "$WORK_DIR"
+mkdir -p "$WORK_DIR" "$PKG_CACHE_DIR"
 cp -a "$SOURCE_PROFILE" "$PROFILE"
 rm -f "$OUT_DIR"/*.iso
 
@@ -96,7 +101,7 @@ mkdir -p "$COMP_DIR"
 if [[ -n "$COMP_ASSET" ]]; then
     [[ -f "$COMP_ASSET" ]] || { echo "COSMIC_COMP_PKG does not exist: $COMP_ASSET" >&2; exit 1; }
 else
-    COMP_ASSET="$COMP_DIR/cosmic-comp-traffic-1.12.0-39-x86_64.pkg.tar.zst"
+    COMP_ASSET="$COMP_DIR/cosmic-comp-traffic-1.12.0-41-x86_64.pkg.tar.zst"
     if [[ ! -f "$COMP_ASSET" ]]; then
         log "Downloading cosmic-comp-traffic ($COMP_TAG)"
         curl -fsSL --max-time 300 -o "$COMP_ASSET" \
@@ -104,20 +109,28 @@ else
     fi
 fi
 
-log "Repacking $(basename "$COMP_ASSET") for the local [cosmalia] repository"
-comp_extract="$WORK_DIR/cosmic-comp-traffic"
-mkdir -p "$comp_extract"
-tar -xf "$COMP_ASSET" -C "$comp_extract"
-sed -i 's|^depend = systemd-libs$|depend = libelogind|' "$comp_extract/.PKGINFO"
 comp_pkg="$REPO_DIR/$(basename "$COMP_ASSET")"
-(
-    cd "$comp_extract"
-    files=(.PKGINFO)
-    while IFS= read -r -d '' f; do
-        [[ $f == .PKGINFO ]] || files+=("$f")
-    done < <(find . -mindepth 1 -maxdepth 1 -printf '%P\0')
-    tar --zstd -cf "$comp_pkg" "${files[@]}"
-)
+comp_hash="$(sha256sum "$COMP_ASSET" | awk '{print $1}')"
+comp_cached_hash=""
+[[ -f "$comp_pkg.src" ]] && read -r comp_cached_hash <"$comp_pkg.src" || true
+if [[ -f "$comp_pkg" && "$comp_cached_hash" == "$comp_hash" ]]; then
+    log "Reusing cached repack: $(basename "$comp_pkg")"
+else
+    log "Repacking $(basename "$COMP_ASSET") for the local [cosmalia] repository"
+    comp_extract="$WORK_DIR/cosmic-comp-traffic"
+    mkdir -p "$comp_extract"
+    tar -xf "$COMP_ASSET" -C "$comp_extract"
+    sed -i 's|^depend = systemd-libs$|depend = libelogind|' "$comp_extract/.PKGINFO"
+    (
+        cd "$comp_extract"
+        files=(.PKGINFO)
+        while IFS= read -r -d '' f; do
+            [[ $f == .PKGINFO ]] || files+=("$f")
+        done < <(find . -mindepth 1 -maxdepth 1 -printf '%P\0')
+        tar --zstd -cf "$comp_pkg" "${files[@]}"
+    )
+    printf '%s\n' "$comp_hash" >"$comp_pkg.src"
+fi
 
 # Create the local repository early so the browser probe below can sync all
 # configured databases (including [cosmalia]) without errors.
@@ -176,8 +189,8 @@ sed "s|@REPO_DIR@|$REPO_DIR|g" "$SOURCE_PROFILE/pacman.conf" >"$PROFILE/pacman.c
 # Use a build-only package cache: mkarchiso passes -c to pacstrap/basestrap,
 # which would otherwise reuse the host's cache. A cache shared with another
 # distro can contain stale packages that fail the database checksum.
-mkdir -p "$WORK_DIR/pkg-cache"
-sed -i "/^\[options\]/a CacheDir = $WORK_DIR/pkg-cache" "$PROFILE/pacman.conf"
+mkdir -p "$PKG_CACHE_DIR"
+sed -i "/^\[options\]/a CacheDir = $PKG_CACHE_DIR" "$PROFILE/pacman.conf"
 
 # The live image uses Include paths, so ship the mirrorlists it references.
 # The directory can be absent in a fresh checkout (git does not track empties).
@@ -248,7 +261,11 @@ done
 for required in usr/bin/cosmalia-session \
                 etc/dinit.d/user/cosmalia-session.target \
                 etc/dinit.d/user/noctalia \
-                etc/dinit.d/user/cosmic-settings-daemon; do
+                etc/dinit.d/user/cosmic-settings-daemon \
+                etc/dinit.d/zramen \
+                etc/dinit.d/boot.d/zramen \
+                etc/dinit.d/config/zramen.conf \
+                etc/sysctl.d/99-cosmalia-zramen.conf; do
     [[ -e "$live_root/$required" ]] || {
         echo "missing $required in the live root (cosmalia-session-dinit not installed?)" >&2
         exit 1
@@ -256,10 +273,18 @@ for required in usr/bin/cosmalia-session \
 done
 log "Verified /sbin/init -> dinit and cosmalia-session-dinit user units in the live root"
 
-# mkarchiso runs as root, so the ISO would otherwise be root-owned in the
-# checkout. Hand it back to the invoking user (gitignored, see iso/.gitignore).
-if (( EUID != 0 )) && compgen -G "$OUT_DIR/*.iso" >/dev/null; then
-    "${SUDO[@]}" chown "$(id -u):$(id -g)" "$OUT_DIR"/*.iso
+# mkarchiso runs as root, so the ISO and the package cache would otherwise be
+# root-owned in the checkout. Hand both back to the invoking user (both paths
+# are gitignored, see iso/.gitignore).
+if (( EUID != 0 )); then
+    if compgen -G "$OUT_DIR/*.iso" >/dev/null; then
+        "${SUDO[@]}" chown "$(id -u):$(id -g)" "$OUT_DIR"/*.iso
+    fi
+    case "$(realpath -m -- "$PKG_CACHE_DIR")" in
+        "$(realpath -m -- "$ISO_DIR")"/*)
+            "${SUDO[@]}" chown -R "$(id -u):$(id -g)" "$PKG_CACHE_DIR"
+            ;;
+    esac
 fi
 
 echo

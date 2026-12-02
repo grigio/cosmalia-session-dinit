@@ -63,13 +63,17 @@ def main():
         ("wheel sudo rule", "cat /etc/sudoers.d/99-cosmalia-wheel 2>&1; "
                             "id -nG $(getent passwd | awk -F: '$3>=1000 && $3<65534 && $1!=\"nobody\" && $1!=\"liveuser\"{print $1; exit}') | tr ' ' '\\n' | grep -x wheel || echo NOT_IN_WHEEL"),
         ("time sync (chrony)", "dinitctl status chronyd 2>&1 | head -3; chronyc tracking 2>&1 | head -10 || true"),
+        ("zram (zramen)", "cat /proc/swaps; zramctl 2>&1 || true; "
+                          "dinitctl status zramen 2>&1 | head -3; "
+                          "ls -l /etc/dinit.d/boot.d/zramen; "
+                          "grep -vE '^(#|$)' /etc/dinit.d/config/zramen.conf"),
         ("initramfs config", "cat /etc/mkinitcpio.conf | grep HOOKS; ls -lh /boot/initramfs-linux*.img"),
         ("desktop processes", "pgrep -a 'cosmic-comp|noctalia|dinit|greetd|tuigreet' | head -10 || true"),
         ("user dinit services", "u=$(getent passwd | awk -F: '$3>=1000 && $3<65534 && $1!=\"nobody\" && $1!=\"liveuser\"{print $1; exit}'); echo USER=$u; sudo -u \"$u\" env XDG_RUNTIME_DIR=/run/user/$(id -u \"$u\") dinitctl --user list 2>&1 | head -20 || true"),
         ("audio services (pipewire)", "u=$(getent passwd | awk -F: '$3>=1000 && $3<65534 && $1!=\"nobody\" && $1!=\"liveuser\"{print $1; exit}'); sudo -u \"$u\" env XDG_RUNTIME_DIR=/run/user/$(id -u \"$u\") dinitctl --user list 2>&1 | grep -E 'dbus|pipewire|wireplumber|cosmic-settings-daemon' || echo MISSING"),
         ("pulseaudio via pipewire", "u=$(getent passwd | awk -F: '$3>=1000 && $3<65534 && $1!=\"nobody\" && $1!=\"liveuser\"{print $1; exit}'); sudo -u \"$u\" env XDG_RUNTIME_DIR=/run/user/$(id -u \"$u\") pactl info 2>&1 | head -8 || echo MISSING"),
         ("cosmalia session log", "u=$(getent passwd | awk -F: '$3>=1000 && $3<65534 && $1!=\"nobody\" && $1!=\"liveuser\"{print $1; exit}'); cat /run/user/$(id -u \"$u\")/cosmalia-session.log 2>&1 | tail -12 || true"),
-        ("packages", "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia greetd limine calamares cosmic-files 2>/dev/null"),
+        ("packages", "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia greetd limine calamares cosmic-files zramen zramen-dinit 2>/dev/null"),
     ]
     for label, command in checks:
         say(f"--- {label} ---")

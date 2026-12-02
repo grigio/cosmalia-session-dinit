@@ -137,10 +137,14 @@ done
 # The live image already has these symlinks (they were copied with the
 # squashfs); re-assert them so a manual partitioning choice cannot lose them.
 install -d -m 0755 /etc/dinit.d/boot.d
-for svc in dbus logind userspawn NetworkManager greetd serial-getty-ttyS0 qemu-ga chronyd; do
+for svc in dbus logind userspawn NetworkManager greetd serial-getty-ttyS0 chronyd zramen; do
     [[ -e "/etc/dinit.d/$svc" ]] || { say "service $svc not found, skipping"; continue; }
     ln -sfn "../$svc" "/etc/dinit.d/boot.d/$svc"
 done
+# qemu-ga is enabled in the live image for the QEMU test harness, and its
+# boot.d symlink is copied to disk by Calamares. It has no place on an
+# installed system, so drop the copied link as well.
+rm -f /etc/dinit.d/boot.d/qemu-ga
 # tty1 belongs to greetd; dinit-rc's stock getty must not race it.
 rm -f /usr/lib/dinit.d/boot.d/agetty
 

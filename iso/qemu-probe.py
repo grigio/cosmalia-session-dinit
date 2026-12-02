@@ -159,6 +159,9 @@ def main():
         ("internet (curl)", "curl -sS --max-time 12 -o /dev/null -w 'HTTP %{http_code}\\n' https://example.com || echo FAILED"),
         ("wallpaper", "ls -l /usr/share/backgrounds/cosmalia-wallpaper.png; grep -A1 'wallpaper.default' /home/liveuser/.local/state/noctalia/settings.toml"),
         ("memory", "free -m | head -2"),
+        ("zram (zramen)", "cat /proc/swaps; zramctl 2>&1 || true; "
+                          "dinitctl status zramen 2>&1 | head -3; "
+                          "grep -vE '^(#|$)' /etc/dinit.d/config/zramen.conf"),
     ]
     for label, command in checks:
         say(f"--- {label} ---")
