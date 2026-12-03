@@ -133,6 +133,17 @@ else
     printf '%s\n' "$comp_hash" >"$comp_pkg.src"
 fi
 
+# A stale compositor package in the local repo silently wins over the current
+# one: repo-add reads the version from .PKGINFO, so an old no-epoch filename
+# (cosmic-comp-traffic-1.12.0-41) is treated as newer than an epoch-prefixed
+# one (cosmic-comp-traffic-1:1.12.0-44) and the new entry gets removed. Keep
+# only the package we just repacked so the ISO always tests what we built.
+for old in "$REPO_DIR"/cosmic-comp-traffic-*.pkg.tar.zst; do
+    if [[ -f $old && $old != "$comp_pkg" ]]; then
+        rm -f "$old" "${old}.src"
+    fi
+done
+
 # Create the local repository early so the browser probe below can sync all
 # configured databases (including [cosmalia]) without errors.
 rm -f "$REPO_DIR/cosmalia.db.tar.gz" "$REPO_DIR/cosmalia.files.tar.gz"
