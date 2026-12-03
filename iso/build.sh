@@ -87,7 +87,8 @@ log "Building cosmalia-session-dinit package from $SRC_DIR"
 )
 
 # ---------------------------------------------------------------------------
-# 1b. cosmic-comp-traffic from the pinned upstream release (epoch-1.12.0).
+# 1b. cosmic-comp-traffic from the pinned upstream release (epoch-1.12.0,
+#     build 42, which restores flat shortcut defaults so Alt+Tab works).
 #     Older builds declared `systemd-libs`, which Artix does not ship; the
 #     rewrite below is a no-op for the pinned release but is kept as a safety
 #     net. The compositor binary has no direct libsystemd dependency (only
@@ -101,7 +102,7 @@ mkdir -p "$COMP_DIR"
 if [[ -n "$COMP_ASSET" ]]; then
     [[ -f "$COMP_ASSET" ]] || { echo "COSMIC_COMP_PKG does not exist: $COMP_ASSET" >&2; exit 1; }
 else
-    COMP_ASSET="$COMP_DIR/cosmic-comp-traffic-1.12.0-41-x86_64.pkg.tar.zst"
+    COMP_ASSET="$COMP_DIR/cosmic-comp-traffic-1.12.0-42-x86_64.pkg.tar.zst"
     if [[ ! -f "$COMP_ASSET" ]]; then
         log "Downloading cosmic-comp-traffic ($COMP_TAG)"
         curl -fsSL --max-time 300 -o "$COMP_ASSET" \

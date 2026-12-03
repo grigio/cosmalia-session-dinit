@@ -102,7 +102,7 @@ package database record; the Artix pacman in the image warns on every call.
 `customize_airootfs.sh` strips that key from `/var/lib/pacman/local/*/desc`.
 
 `cosmic-comp-traffic` is downloaded from the pinned release (`epoch-1.12.0`,
-asset `cosmic-comp-traffic-1.12.0-41-x86_64.pkg.tar.zst`) into `packages/`
+asset `cosmic-comp-traffic-1.12.0-42-x86_64.pkg.tar.zst`) into `packages/`
 (override with `COSMIC_COMP_PKG`). `build.sh` also rewrites any `.PKGINFO`
 dependency `systemd-libs` to `libelogind`: Artix has no `systemd-libs`, and the
 compositor has no direct `libsystemd` need — its `libseat` is linked against
