@@ -87,13 +87,12 @@ log "Building cosmalia-session-dinit package from $SRC_DIR"
 )
 
 # ---------------------------------------------------------------------------
-# 1b. cosmic-comp-traffic from the pinned upstream release (epoch-1.12.0,
-#     build 42, which restores flat shortcut defaults so Alt+Tab works).
+# 1b. cosmic-comp-traffic from the pinned upstream release (epoch-1.12.0).
 #     Older builds declared `systemd-libs`, which Artix does not ship; the
-#     rewrite below is a no-op for the pinned release but is kept as a safety
-#     net. The compositor binary has no direct libsystemd dependency (only
-#     libseat, which Artix links against libelogind). Set COSMIC_COMP_PKG to
-#     use a local copy.
+#     rewrite below is a no-op for current builds but is kept as a safety net.
+#     Discover the newest published build dynamically: older assets are pruned
+#     from the release, so a hard-coded pkgrel 404s as soon as a new build lands.
+#     Set COSMIC_COMP_PKG to use a local copy instead.
 # ---------------------------------------------------------------------------
 COMP_TAG="${COSMIC_COMP_TAG:-epoch-1.12.0}"
 COMP_ASSET="${COSMIC_COMP_PKG:-}"
@@ -102,11 +101,22 @@ mkdir -p "$COMP_DIR"
 if [[ -n "$COMP_ASSET" ]]; then
     [[ -f "$COMP_ASSET" ]] || { echo "COSMIC_COMP_PKG does not exist: $COMP_ASSET" >&2; exit 1; }
 else
-    COMP_ASSET="$COMP_DIR/cosmic-comp-traffic-1.12.0-42-x86_64.pkg.tar.zst"
+    log "Finding newest cosmic-comp-traffic asset in $COMP_TAG"
+    asset_name=$(
+        curl -fsSL --max-time 60 \
+            "https://api.github.com/repos/grigio/cosmic-comp-traffic/releases/tags/$COMP_TAG" |
+            grep -o '"name": *"cosmic-comp-traffic-[^"]*\.pkg\.tar\.zst"' |
+            sed -E 's/.*"name": *"([^"]+)"/\1/' | sort -V | tail -n 1
+    ) || asset_name=""
+    [[ -n "$asset_name" ]] || {
+        echo "no cosmic-comp-traffic package found in release $COMP_TAG" >&2
+        exit 1
+    }
+    COMP_ASSET="$COMP_DIR/$asset_name"
     if [[ ! -f "$COMP_ASSET" ]]; then
-        log "Downloading cosmic-comp-traffic ($COMP_TAG)"
+        log "Downloading $asset_name ($COMP_TAG)"
         curl -fsSL --max-time 300 -o "$COMP_ASSET" \
-            "https://github.com/grigio/cosmic-comp-traffic/releases/download/$COMP_TAG/$(basename "$COMP_ASSET")"
+            "https://github.com/grigio/cosmic-comp-traffic/releases/download/$COMP_TAG/$asset_name"
     fi
 fi
 
