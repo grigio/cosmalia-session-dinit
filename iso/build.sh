@@ -11,7 +11,7 @@ ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Keep the generated packages and the mkarchiso work dir outside the source
 # repo, but put the finished ISO in the project's own (gitignored) iso/out/.
 # Point SESSION_SRC_DIR at the repo; override for CI or a different checkout.
-SRC_DIR="${SESSION_SRC_DIR:-$HOME/Code/cosmalia-session-dinit}"
+SRC_DIR="${SESSION_SRC_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 [[ -f "$SRC_DIR/PKGBUILD" ]] || {
     echo "SESSION_SRC_DIR does not look like the cosmalia-session-dinit repo: $SRC_DIR" >&2
     exit 1
@@ -35,9 +35,10 @@ SRC_REAL="$(realpath -m -- "$SRC_DIR")"
 ISO_OUT_REAL="$SRC_REAL/iso/out"
 OUT_REAL="$(realpath -m -- "$OUT_DIR")"
 for d in "$REPO_DIR" "$WORK_DIR"; do
+    [[ -n "$d" ]] || { echo "Refusing an empty build path" >&2; exit 1; }
     case "$(realpath -m -- "$d")" in
-        "$SRC_REAL"|"$SRC_REAL"/*)
-            echo "Refusing to write build scratch inside the source repo: $d" >&2
+        /|/etc|/usr|/var|/boot|/home|/tmp|"$HOME"|"$SRC_REAL"|"$SRC_REAL"/*)
+            echo "Refusing unsafe build scratch path: $d" >&2
             exit 1
             ;;
     esac
@@ -53,7 +54,7 @@ esac
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 SUDO=(); (( EUID == 0 )) || SUDO=(sudo)
 
-for tool in makepkg repo-add curl limine; do
+for tool in makepkg repo-add curl limine tar bsdtar lsinitcpio sha256sum; do
     command -v "$tool" >/dev/null || { echo "$tool not found (see README.md)" >&2; exit 1; }
 done
 # mkarchiso is vendored in iso/tools so the build needs no Arch repository.
@@ -68,6 +69,10 @@ command -v basestrap >/dev/null 2>&1 || command -v pacstrap >/dev/null 2>&1 || {
 }
 
 mkdir -p "$REPO_DIR" "$OUT_DIR"
+# Remove stale copies of our own package: repo-add would otherwise index an
+# older build alongside the one made below and could pick the wrong version.
+rm -f "$REPO_DIR"/cosmalia-session-dinit-*.pkg.tar.zst \
+      "$REPO_DIR"/cosmalia-session-dinit-*.pkg.tar.zst.src
 # mkarchiso uses _run_once markers in the work dir; reuse would silently skip
 # the changed profile files. This directory is build-only scratch space.
 "${SUDO[@]}" rm -rf "$WORK_DIR"
@@ -120,8 +125,23 @@ else
     fi
 fi
 
-comp_pkg="$REPO_DIR/$(basename "$COMP_ASSET")"
+# Verify the downloaded compositor against a published checksum when one is
+# available: COSMIC_COMP_SHA256, or a <asset>.sha256 sidecar next to it.
 comp_hash="$(sha256sum "$COMP_ASSET" | awk '{print $1}')"
+expected_hash="${COSMIC_COMP_SHA256:-}"
+if [[ -z "$expected_hash" && -f "$COMP_ASSET.sha256" ]]; then
+    read -r expected_hash <"$COMP_ASSET.sha256" || true
+fi
+if [[ -n "$expected_hash" ]]; then
+    expected_hash="${expected_hash%% *}"
+    [[ "$comp_hash" == "$expected_hash" ]] || {
+        echo "cosmic-comp-traffic checksum mismatch: expected $expected_hash, got $comp_hash" >&2
+        exit 1
+    }
+    log "Verified cosmic-comp-traffic SHA-256"
+fi
+
+comp_pkg="$REPO_DIR/$(basename "$COMP_ASSET")"
 comp_cached_hash=""
 [[ -f "$comp_pkg.src" ]] && read -r comp_cached_hash <"$comp_pkg.src" || true
 if [[ -f "$comp_pkg" && "$comp_cached_hash" == "$comp_hash" ]]; then
@@ -174,7 +194,10 @@ repo_has() {
 }
 
 log "Probing Artix repositories for a browser package"
-"${SUDO[@]}" pacman -b "$probe_db" --config "$probe_conf" -Sy --noconfirm >/dev/null 2>&1 || true
+if ! "${SUDO[@]}" pacman -b "$probe_db" --config "$probe_conf" -Sy --noconfirm >/dev/null; then
+    echo "failed to sync Artix repositories for the browser probe" >&2
+    exit 1
+fi
 
 BROWSER_PKG=""
 BROWSER_NAME=""
@@ -265,6 +288,10 @@ grep -q 'copytoram=y' "$WORK_DIR/iso/boot/limine/limine.conf" || {
     echo "generated Limine menu lacks the safe copytoram=y entry" >&2
     exit 1
 }
+bsdtar -xOf "$iso" boot/limine/limine.conf | grep -q 'copytoram=y' || {
+    echo "the built ISO's Limine menu lacks the safe copytoram=y entry" >&2
+    exit 1
+}
 if grep -Eq '(^|/)(grub|syslinux)/' <<<"$boot_files"; then
     echo "stale GRUB/syslinux files found on the Limine ISO" >&2
     exit 1
@@ -276,24 +303,28 @@ log "Verified Limine BIOS/UEFI files, both menu entries, and no GRUB/syslinux fi
 # boot log and the overlay-mount override are silently absent.
 initrd="$(find "$WORK_DIR/iso" -name 'initramfs-linux.img' -print -quit)"
 check_dir="$(mktemp -d)"
-if [[ -z "$initrd" ]] || ! ( cd "$check_dir" && lsinitcpio -x "$initrd" >/dev/null 2>&1 ); then
-    echo "Could not inspect the generated initramfs: $initrd" >&2
-    exit 1
-fi
-for hook in artix artix_loop_mnt cosmalia_bootlog; do
-    grep -q "$hook" "$check_dir/config" || {
-        echo "initramfs hook $hook is not registered (check its install script)" >&2
+# Run the inspection in a subshell so the scratch dir is cleaned up on both
+# success and failure (set -e in the parent would skip a plain rm on failure).
+if ! (
+    trap 'rm -rf "$check_dir"' EXIT
+    [[ -n "$initrd" ]] || { echo "no initramfs found in $WORK_DIR/iso" >&2; exit 1; }
+    ( cd "$check_dir" && lsinitcpio -x "$initrd" ) >/dev/null 2>&1 ||
+        { echo "Could not inspect the generated initramfs: $initrd" >&2; exit 1; }
+    for hook in artix artix_loop_mnt cosmalia_bootlog; do
+        grep -q "$hook" "$check_dir/config" || {
+            echo "initramfs hook $hook is not registered (check its install script)" >&2
+            exit 1
+        }
+    done
+    # The boot-log hook is also the progress beacon for the reported
+    # "stuck at squashfs: version 4.0" stall. Guard against a stale copy.
+    grep -q 'mount: start dev=' "$check_dir/hooks/cosmalia_bootlog" || {
+        echo "generated initramfs lacks the cosmalia boot-stage markers" >&2
         exit 1
     }
-done
-# The boot-log hook is also the progress beacon for the reported
-# "stuck at squashfs: version 4.0" stall. Guard against an accidentally stale
-# or trimmed copy being shipped in the initramfs.
-grep -q 'mount: start dev=' "$check_dir/hooks/cosmalia_bootlog" || {
-    echo "generated initramfs lacks the cosmalia boot-stage markers" >&2
+); then
     exit 1
-}
-rm -rf "$check_dir"
+fi
 log "Verified Artix live hooks and cosmalia_bootlog are registered in the initramfs"
 
 # ---------------------------------------------------------------------------

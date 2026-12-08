@@ -66,15 +66,21 @@ new_tmp() {
     tmp=$(mktemp)
 }
 
+# Escape a string for use as the replacement in a sed s|...|...| command.
+sed_escape_replacement() {
+    printf '%s' "$1" | sed 's|[\\&|]|\\&|g'
+}
+
 # Keep the last 3 backups of a file instead of letting them accumulate.
 prune_backups() {
     local path=$1 dir base
     dir=$(dirname -- "$path")
     base=$(basename -- "$path")
-    "${SUDO[@]}" find "$dir" -maxdepth 1 -name "$base.bak.*" \
-        -printf '%T@ %p\n' 2>/dev/null |
-        sort -rn | tail -n +4 | cut -d' ' -f2- |
-        xargs -r "${SUDO[@]}" rm -f --
+    { "${SUDO[@]}" find "$dir" -maxdepth 1 -name "$base.bak.*" \
+        -printf '%T@ %p\0' 2>/dev/null || true; } |
+        sort -zrn | tail -zn +4 | while IFS= read -r -d '' entry; do
+            "${SUDO[@]}" rm -f -- "${entry#* }"
+        done
 }
 
 backup_envs() {
@@ -103,9 +109,11 @@ ensure_in_envs() {
 # Migration from cosmic-comp-traffic-session: it listed its launcher here,
 # and that path no longer exists after the rename.
 remove_old_env_entry() {
-    if [[ -f $envs ]] && grep -qxF -- "$old_cmd" "$envs"; then
-        "${SUDO[@]}" sed -i "\|^${old_cmd}$|d" "$envs"
-    fi
+    [[ -f $envs ]] || return 0
+    grep -qxF -- "$old_cmd" "$envs" || return 0
+    new_tmp
+    grep -vxF -- "$old_cmd" "$envs" >"$tmp" || true
+    "${SUDO[@]}" install -Dm644 -o root -g root "$tmp" "$envs"
 }
 
 [[ -x $cmd ]] || {
@@ -175,9 +183,13 @@ SED
     "${SUDO[@]}" sed -i -E -f "$sed_script" "$conf"
     rm -f "$sed_script"
     sed_script=""
-    "${SUDO[@]}" sed -i "s|@COSMALIA_CMD@|$cmd|g" "$conf"
+    cmd_escaped=$(sed_escape_replacement "$cmd")
+    "${SUDO[@]}" sed -i "s|@COSMALIA_CMD@|$cmd_escaped|g" "$conf"
 
-    if ! grep -qE "^[[:space:]]*command[[:space:]]*=.*-c[[:space:]]+$cmd([\"'[:space:]]|$)" "$conf"; then
+    # Fixed-string verification: a CUSTOM_SESSION containing regex or sed
+    # metacharacters must not turn this into a false failure (or success).
+    if ! grep -F -- "-c $cmd" "$conf" |
+         grep -qE '^[[:space:]]*command[[:space:]]*='; then
         echo "could not rewrite the -c argument in $conf; edit it by hand." >&2
         exit 1
     fi
@@ -208,4 +220,4 @@ sed -n 's/^[[:space:]]*command[[:space:]]*=.*/  &/p' "$conf"
 echo "dropdown entry   -> $(grep -cxF -- "$cmd" "$envs" 2>/dev/null || true) line(s) in $envs"
 echo
 echo "Effective at the next greetd start: reboot, or, once logged out,"
-echo "  sudo dinitctl restart greetd     # now it would end the running session"
+echo "  sudo dinitctl restart greetd"

@@ -2,26 +2,18 @@
 """Verify the Artix/dinit live ISO through the serial console + QEMU HMP screenshots."""
 import os
 import re
-import socket
+import shlex
 import sys
 import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from probe_util import (Checks, Report, connect, drain, nonempty,
+                        capture_screenshot, contains, any_of)
 
 RESULT = sys.argv[1]
 MONITOR = os.path.join(RESULT, "monitor.sock")
 SERIAL = os.path.join(RESULT, "serial.sock")
-
-
-def connect(path, timeout=30):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.connect(path)
-            s.settimeout(1.0)
-            return s
-        except OSError:
-            time.sleep(0.25)
-    raise RuntimeError(f"could not connect to {path}")
 
 
 class Hmp:
@@ -45,183 +37,242 @@ class Hmp:
         return re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", out.decode("utf-8", "replace"))
 
 
-ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
-OSC = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)")
-
-
-def clean(text):
-    text = OSC.sub("", text)
-    text = ANSI.sub("", text)
-    text = re.sub(r"\x1b[78]", "", text)
-    return text.replace("\r", "")
-
-
 def main():
-    report = open(os.path.join(RESULT, "report.txt"), "w")
-
-    def say(*a):
-        msg = " ".join(str(x) for x in a)
-        print(msg, flush=True)
-        report.write(msg + "\n")
-        report.flush()
-
-    hmp = Hmp(MONITOR)
-    ser = connect(SERIAL)
-    say("=== connected to QEMU monitor and serial console ===")
-
-    # Wait for the serial getty, then log in as root (empty password).
-    boot = ""
-    deadline = time.time() + 180
-    while time.time() < deadline:
-        boot += drain(ser, 0.5)
-        if "login:" in boot:
-            break
-    say("=== boot reached login prompt ===")
-
-    # Surface the initramfs progress beacons from cosmalia_bootlog. They are
-    # the evidence that the squashfs mount, overlay mount and switch_root to
-    # dinit all completed (and pinpoint the stage if a real USB boot stalls).
-    markers = [l.strip() for l in clean(boot).split("\n")
-               if "cosmalia:" in l or "artix: mount handler" in l]
-    if markers:
-        say("--- initramfs boot markers ---")
-        for line in markers:
-            say(line)
-
-    def login(timeout=10):
-        for attempt in range(4):
-            drain(ser, 0.5)
-            ser.sendall(b"\r")
-            time.sleep(0.5)
-            ser.sendall(b"root\r")
-            time.sleep(6)
-            ser.sendall(b"\r")
-            time.sleep(1)
-            ser.sendall(b"echo __LOGIN_OK__\r")
-            out = ""
-            deadline = time.time() + timeout
-            # the echoed command contains the marker too; require the real output
-            while time.time() < deadline and out.count("__LOGIN_OK__") < 2:
-                out += drain(ser, 0.4)
-            if out.count("__LOGIN_OK__") >= 2:
-                say(f"=== root shell ready on ttyS0 (attempt {attempt + 1}) ===")
-                return True
-        return False
-
-    if not login():
-        say("WARNING: serial root login failed; in-guest checks will be skipped")
-        report.close()
-        return
-
-    counter = [0]
-
-    def run(command, timeout=20):
-        """Run a shell command on the VM and return its stdout, marker-delimited."""
-        counter[0] += 1
-        n = counter[0]
-        begin, endmark = f"__B_{n}__", f"__E_{n}__"
-        drain(ser, 0.5)  # discard pending kernel/service logs before the command
-        ser.sendall((f"echo {begin}; {command}; echo {endmark}\r").encode())
-        out = ""
-        deadline = time.time() + timeout
-        while time.time() < deadline and out.count(endmark) < 2:
-            out += drain(ser, 0.4)
-        lines = [l.strip() for l in clean(out).split("\n") if l.strip()]
-        try:
-            b = max(i for i, l in enumerate(lines) if begin in l)
-            e = max(i for i, l in enumerate(lines) if endmark in l)
-        except ValueError:
-            return "NO MARKER (command timed out)"
-        return "\n".join(lines[b + 1:e])
-
-    checks = [
-        ("kernel cmdline", "cat /proc/cmdline"),
-        ("os release", "grep -E '^(NAME|PRETTY_NAME|ID|ID_LIKE)=' /etc/os-release"),
-        ("pid 1", "cat /proc/1/comm"),
-        ("system dinit services", "dinitctl list 2>&1 | head -40"),
-        ("greetd status", "dinitctl status greetd 2>&1 || true"),
-        ("greetd config", "cat /etc/greetd/config.toml"),
-        ("greetd environments", "cat /etc/greetd/environments"),
-        ("sessions", "loginctl list-sessions --no-legend 2>&1 || true"),
-        ("session service", "for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do loginctl show-session $s -p Service -p Type -p Name -p State; done"),
-        ("session processes", "pgrep -a 'cosmic-comp|noctalia|cosmic-settings-daemon|greetd|tuigreet' || true"),
-        ("wayland socket", "ls -l /run/user/1000/wayland-* 2>&1 || true"),
-        ("user dinit services", "sudo -u liveuser env XDG_RUNTIME_DIR=/run/user/1000 dinitctl --user list 2>&1 || true"),
-        ("XDG env in noctalia process",
-         "p=$(pgrep -x noctalia | head -1); "
-         "if [ -n \"$p\" ]; then tr '\\0' '\\n' </proc/$p/environ | "
-         "grep -E '^XDG_(CONFIG|DATA|CACHE|STATE)_HOME=|^XDG_(DATA|CONFIG)_DIRS=' | sort; "
-         "else echo MISSING; fi"),
-        ("XDG user dirs",
-         "cat /home/liveuser/.config/user-dirs.dirs 2>&1 || echo MISSING; "
-         "ls -d /home/liveuser/Desktop /home/liveuser/Downloads "
-         "/home/liveuser/Pictures 2>&1 || true"),
-        ("cosmalia log", "cat /run/user/1000/cosmalia-session.log 2>&1 || true"),
-        ("packages", "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia greetd greetd-tuigreet alacritty cosmic-settings ungoogled-chromium simdutf 2>&1"),
-        ("browser libs", "ldd \"$(command -v ungoogled-chromium)\" 2>&1 | grep 'not found' || echo ALL_LIBS_OK"),
-        ("noctalia settings", "grep -E '^(config_version|builtin|mode|position)' /home/liveuser/.local/state/noctalia/settings.toml"),
-        ("syncthing extension", "grep -i syncthing /home/liveuser/.local/state/noctalia/settings.toml && echo FOUND || echo CLEAN"),
-        ("copied shortcuts", "ls -1 /home/liveuser/.config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/"),
-        ("network address", "ip -4 addr show up | grep inet || true"),
-        ("network route", "ip route | head -5"),
-        ("DNS", "cat /etc/resolv.conf"),
-        ("internet (curl)", "curl -sS --max-time 12 -o /dev/null -w 'HTTP %{http_code}\\n' https://example.com || echo FAILED"),
-        ("wallpaper", "ls -l /usr/share/backgrounds/cosmalia-wallpaper.png; grep -A1 'wallpaper.default' /home/liveuser/.local/state/noctalia/settings.toml"),
-        ("memory", "free -m | head -2"),
-        ("zram (zramen)", "cat /proc/swaps; zramctl 2>&1 || true; "
-                          "dinitctl status zramen 2>&1 | head -3; "
-                          "grep -vE '^(#|$)' /etc/dinit.d/config/zramen.conf"),
-    ]
-    for label, command in checks:
-        say(f"--- {label} ---")
-        say(run(command).strip())
-
-    # Screenshot of the desktop started by greetd's initial_session.
-    shot = os.path.join(RESULT, "desktop.ppm")
-    hmp.cmd(f"screendump {shot}", 2.0)
-    say(f"=== desktop screenshot: {shot} ({os.path.getsize(shot) if os.path.exists(shot) else 0} bytes) ===")
-
-    # End the autologin session: greetd must present the tuigreet TUI greeter.
-    say("--- terminate liveuser session ---")
-    say(run("loginctl terminate-user liveuser").strip())
-    time.sleep(10)
-    greeter = os.path.join(RESULT, "greeter.ppm")
-    hmp.cmd(f"screendump {greeter}", 2.0)
-    say(f"=== greeter screenshot: {greeter} ({os.path.getsize(greeter) if os.path.exists(greeter) else 0} bytes) ===")
-    say("--- greeter processes ---")
-    say(run("pgrep -a 'tuigreet|greetd' || true").strip())
-
-    # Log back in through tuigreet: username is pre-filled, password is empty.
-    for _ in range(2):
-        hmp.cmd("sendkey ret", 1.0)
-        time.sleep(1.5)
-    time.sleep(15)
-    relogin = os.path.join(RESULT, "relogin.ppm")
-    hmp.cmd(f"screendump {relogin}", 2.0)
-    say(f"=== relogin screenshot: {relogin} ({os.path.getsize(relogin) if os.path.exists(relogin) else 0} bytes) ===")
-    say("--- processes after greeter login ---")
-    say(run("pgrep -a 'cosmic-comp|noctalia|tuigreet' || true").strip())
-    say("--- sessions after greeter login ---")
-    say(run("loginctl list-sessions --no-legend").strip())
-
-    report.close()
-    ser.close()
-
-
-def drain(s, wait=0.5):
-    time.sleep(wait)
-    out = b""
-    s.setblocking(False)
+    report = Report(os.path.join(RESULT, "report.txt"))
+    checks = Checks(report)
+    hmp = None
+    ser = None
+    desktop_shot = False
     try:
-        while True:
-            d = s.recv(65536)
-            if not d:
+        hmp = Hmp(MONITOR)
+        ser = connect(SERIAL)
+        report.say("=== connected to QEMU monitor and serial console ===")
+
+        # Wait for the serial getty, then log in as root (empty password).
+        boot = ""
+        deadline = time.time() + 180
+        while time.time() < deadline:
+            boot += drain(ser, 0.5)
+            if "login:" in boot:
                 break
-            out += d
-    except (BlockingIOError, OSError):
-        pass
-    s.setblocking(True)
-    return out.decode("utf-8", "replace")
+        checks.check("serial login prompt",
+                     "login: prompt reached" if "login:" in boot
+                     else "NO LOGIN PROMPT", "login: prompt reached")
+
+        # Surface the initramfs progress beacons from cosmalia_bootlog. They
+        # are evidence that the squashfs/overlay mounts and switch_root to
+        # dinit completed (and pinpoint the stage if a boot stalls).
+        markers = [l.strip() for l in boot.replace("\r", "").split("\n")
+                   if "cosmalia:" in l or "artix: mount handler" in l]
+        # The Limine cmdline sets console=tty0 only, so mkinitcpio's msg()
+        # markers go to the VGA console and not to ttyS0. Assert on the
+        # on-disk copy from inside the guest (see "initramfs boot log" below).
+        checks.info("initramfs boot markers (serial)",
+                    "\n".join(markers) or "NONE (expected: console=tty0 only)")
+
+        def login(timeout=10):
+            for attempt in range(4):
+                drain(ser, 0.5)
+                ser.sendall(b"\r")
+                time.sleep(0.5)
+                ser.sendall(b"root\r")
+                time.sleep(6)
+                ser.sendall(b"\r")
+                time.sleep(1)
+                ser.sendall(b"echo __LOGIN_OK__\r")
+                out = ""
+                deadline = time.time() + timeout
+                # the echoed command contains the marker too; require the real output
+                while time.time() < deadline and out.count("__LOGIN_OK__") < 2:
+                    out += drain(ser, 0.4)
+                if out.count("__LOGIN_OK__") >= 2:
+                    return attempt + 1
+            return None
+
+        attempt = login()
+        if attempt is None:
+            checks.check("serial root login", "FAILED", lambda _: False)
+        else:
+            checks.check("serial root login",
+                         f"root shell ready on ttyS0 (attempt {attempt})", True)
+
+            counter = [0]
+
+            def run(command, timeout=20):
+                """Run a shell command on the VM and return stdout, marker-delimited."""
+                counter[0] += 1
+                n = counter[0]
+                begin, endmark = f"__B_{n}__", f"__E_{n}__"
+                drain(ser, 0.5)  # discard pending kernel/service logs
+                ser.sendall((f"echo {begin}; {command}; echo {endmark}\r").encode())
+                out = ""
+                deadline = time.time() + timeout
+                while time.time() < deadline and out.count(endmark) < 2:
+                    out += drain(ser, 0.4)
+                lines = [l.strip() for l in out.replace("\r", "").split("\n") if l.strip()]
+                try:
+                    b = max(i for i, l in enumerate(lines) if begin in l)
+                    e = max(i for i, l in enumerate(lines) if endmark in l)
+                except ValueError:
+                    return "NO MARKER (command timed out)"
+                return "\n".join(lines[b + 1:e])
+
+            # The browser package is chosen at build time; accept whichever
+            # one is installed (or the one pinned via COSMALIA_BROWSER).
+            browser = os.environ.get("COSMALIA_BROWSER", "").strip()
+            if browser:
+                browser_cmd = f"pacman -Q {shlex.quote(browser)} 2>&1"
+                browser_expect = contains(browser)
+                browser_bin = f" || command -v {shlex.quote(browser)}"
+            else:
+                browser_cmd = ("pacman -Q ungoogled-chromium 2>/dev/null "
+                               "|| pacman -Q firefox 2>&1")
+                browser_expect = any_of("ungoogled-chromium", "firefox", "chromium")
+                browser_bin = ""
+
+            checks_list = [
+                ("kernel cmdline", "cat /proc/cmdline", None, 20),
+                ("initramfs boot log",
+                 "cat /run/cosmalia-bootlog.txt 2>&1 | tail -20",
+                 any_of("cosmalia:", "mount: start dev="), 20),
+                ("os release",
+                 "grep -E '^(NAME|PRETTY_NAME|ID|ID_LIKE)=' /etc/os-release",
+                 any_of("Artix", "Cosmalia"), 20),
+                ("pid 1", "cat /proc/1/comm", "dinit", 20),
+                ("system dinit services",
+                 "dinitctl list 2>&1 | grep -E 'greetd|dbus|serial-getty' "
+                 "| head -20 || echo MISSING",
+                 contains("greetd", "dbus", "serial-getty"), 20),
+                ("greetd status", "dinitctl status greetd 2>&1 || true", None, 20),
+                ("greetd config", "cat /etc/greetd/config.toml",
+                 contains("tuigreet", "cosmalia-session"), 20),
+                ("greetd environments", "cat /etc/greetd/environments",
+                 "cosmalia-session", 20),
+                ("sessions", "loginctl list-sessions --no-legend 2>&1 || true",
+                 lambda out: "Session" in out or "liveuser" in out, 20),
+                ("session service",
+                 "for s in $(loginctl list-sessions --no-legend 2>/dev/null "
+                 "| awk '{print $1}'); do "
+                 "loginctl show-session $s -p Service -p Type -p Name -p State; done",
+                 contains("Service=", "Type="), 20),
+                ("session processes",
+                 "pgrep -a 'cosmic-comp|noctalia|cosmic-settings-daemon|"
+                 "greetd|tuigreet' || true",
+                 contains("cosmic-comp", "noctalia"), 20),
+                ("wayland socket", "ls -l /run/user/1000/wayland-* 2>&1 || true",
+                 "wayland-", 20),
+                ("user dinit services",
+                 "sudo -u liveuser env XDG_RUNTIME_DIR=/run/user/1000 "
+                 "dinitctl --user list 2>&1 | "
+                 "grep -E 'noctalia|pipewire|dbus|wireplumber' || echo MISSING",
+                 contains("noctalia", "pipewire", "dbus"), 25),
+                ("user dinit units started",
+                 "for s in noctalia pipewire dbus; do "
+                 "sudo -u liveuser env XDG_RUNTIME_DIR=/run/user/1000 "
+                 "dinitctl --user is-started \"$s\" >/dev/null 2>&1 "
+                 "&& echo \"$s=STARTED\" || echo \"$s=NOT_STARTED\"; done",
+                 contains("noctalia=STARTED", "pipewire=STARTED", "dbus=STARTED"), 25),
+                ("XDG env in noctalia process",
+                 "p=$(pgrep -x noctalia | head -1); "
+                 "if [ -n \"$p\" ]; then tr '\\0' '\\n' </proc/$p/environ | "
+                 "grep -E '^XDG_(CONFIG|DATA|CACHE|STATE)_HOME=|^XDG_(DATA|CONFIG)_DIRS=' "
+                 "| sort; else echo MISSING; fi",
+                 contains("XDG_CONFIG_HOME=", "XDG_DATA_HOME=", "XDG_CONFIG_DIRS="), 20),
+                ("XDG user dirs",
+                 "cat /home/liveuser/.config/user-dirs.dirs 2>&1 || echo MISSING; "
+                 "ls -d /home/liveuser/Desktop /home/liveuser/Downloads "
+                 "/home/liveuser/Pictures 2>&1 || true",
+                 lambda out: "XDG_DESKTOP_DIR" in out and "No such file" not in out, 20),
+                ("cosmalia log", "cat /run/user/1000/cosmalia-session.log 2>&1 || true",
+                 None, 20),
+                ("packages",
+                 "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia "
+                 "greetd greetd-tuigreet alacritty cosmic-settings 2>&1",
+                 contains("cosmalia-session-dinit", "cosmic-comp-traffic",
+                          "noctalia", "greetd", "greetd-tuigreet", "alacritty",
+                          "cosmic-settings"), 20),
+                ("browser package", browser_cmd, browser_expect, 20),
+                ("browser libs",
+                 "b=$(command -v chromium || command -v ungoogled-chromium"
+                 f"{browser_bin}); echo BIN=$b; "
+                 "ldd \"$b\" 2>&1 | grep 'not found' || echo ALL_LIBS_OK",
+                 contains("BIN=/", "ALL_LIBS_OK"), 25),
+                ("noctalia settings",
+                 "grep -E '^(config_version|builtin|mode|position)' "
+                 "/home/liveuser/.local/state/noctalia/settings.toml",
+                 "config_version", 20),
+                ("syncthing extension",
+                 "grep -i syncthing /home/liveuser/.local/state/noctalia/settings.toml "
+                 "&& echo FOUND || echo CLEAN",
+                 "CLEAN", 20),
+                ("copied shortcuts",
+                 "ls -1 /home/liveuser/.config/cosmic/"
+                 "com.system76.CosmicSettings.Shortcuts/v1/", None, 20),
+                ("wallpaper",
+                 "ls -l /usr/share/backgrounds/cosmalia-wallpaper.png; "
+                 "grep -A1 'wallpaper.default' "
+                 "/home/liveuser/.local/state/noctalia/settings.toml",
+                 lambda out: "No such file" not in out and "wallpaper.default" in out, 20),
+                ("zram (zramen)",
+                 "cat /proc/swaps; zramctl 2>&1 || true; "
+                 "dinitctl status zramen 2>&1 | head -3; "
+                 "grep -vE '^(#|$)' /etc/dinit.d/config/zramen.conf",
+                 contains("/dev/zram", "zramen"), 20),
+            ]
+            for label, command, expect, timeout in checks_list:
+                checks.command(label, run, command, expect=expect, timeout=timeout)
+
+            for label, command in [
+                ("network address", "ip -4 addr show up | grep inet || true"),
+                ("network route", "ip route | head -5"),
+                ("DNS", "cat /etc/resolv.conf"),
+                ("internet (curl)",
+                 "curl -sS --max-time 12 -o /dev/null -w 'HTTP %{http_code}\\n' "
+                 "https://example.com || echo FAILED"),
+                ("memory", "free -m | head -2"),
+            ]:
+                checks.info(label, run(command, timeout=25))
+
+            # Screenshot of the desktop started by greetd's initial_session.
+            capture_screenshot(checks, hmp, RESULT, "desktop.ppm",
+                               "desktop screenshot")
+            desktop_shot = True
+
+            # End the autologin session: greetd must present the tuigreet TUI.
+            checks.command(
+                "terminate liveuser session", run,
+                "loginctl terminate-user liveuser",
+                lambda out: "NO MARKER" not in out
+                and "fail" not in out.lower() and "error" not in out.lower(), 30)
+            time.sleep(10)
+            capture_screenshot(checks, hmp, RESULT, "greeter.ppm",
+                               "greeter screenshot")
+            checks.command("greeter processes", run,
+                           "pgrep -a 'tuigreet|greetd' || true",
+                           any_of("tuigreet", "greetd"), 20)
+
+            # Log back in through tuigreet: username is pre-filled, password
+            # is empty.
+            for _ in range(2):
+                hmp.cmd("sendkey ret", 1.0)
+                time.sleep(1.5)
+            time.sleep(15)
+            capture_screenshot(checks, hmp, RESULT, "relogin.ppm",
+                               "relogin screenshot")
+            checks.command("processes after greeter login", run,
+                           "pgrep -a 'cosmic-comp|noctalia|tuigreet' || true",
+                           contains("cosmic-comp", "noctalia"), 20)
+            checks.command("sessions after greeter login", run,
+                           "loginctl list-sessions --no-legend", nonempty, 20)
+    except Exception as exc:
+        checks.check("probe completed", f"ERROR: {exc}", lambda _: False)
+    finally:
+        if not desktop_shot and hmp is not None:
+            capture_screenshot(checks, hmp, RESULT, "desktop.ppm",
+                               "desktop screenshot (fallback)")
+        if ser is not None:
+            ser.close()
+    checks.finish()
 
 
 if __name__ == "__main__":

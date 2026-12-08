@@ -22,8 +22,20 @@ jobs:
       - name: shellcheck
         run: |
           set -euo pipefail
+          # Launcher is POSIX sh; makepkg supplies PKGBUILD variables, and the
+          # initramfs hooks run under busybox ash (local + mkinitcpio globals).
           shellcheck -s sh files/usr/bin/cosmalia-session
-          shellcheck -s bash scripts/*.sh cosmalia-session-dinit.install
+          shellcheck -s bash -x -e SC1091 \
+            scripts/*.sh cosmalia-session-dinit.install iso/*.sh \
+            iso/profile/profiledef.sh \
+            iso/profile/airootfs/root/customize_airootfs.sh \
+            iso/profile/airootfs/usr/local/bin/* \
+            iso/profile/airootfs/usr/lib/initcpio/install/* \
+            iso/tools/mkarchiso
+          shellcheck -s sh -x \
+            -e SC3043,SC2005,SC2155,SC2046,SC2154,SC2034,SC2174,SC3014 \
+            iso/profile/airootfs/usr/lib/initcpio/hooks/*
+          shellcheck -s bash -x -e SC2034,SC2154 PKGBUILD
 
   package:
     name: makepkg

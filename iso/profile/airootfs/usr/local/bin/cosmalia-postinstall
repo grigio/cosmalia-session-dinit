@@ -14,6 +14,25 @@ rm -f /etc/elogind/logind.conf.d/99-cosmalia.conf
 rmdir /etc/elogind/logind.conf.d 2>/dev/null || true
 rm -f /run/cosmalia-bootlog.txt /SESSIONLOG.TXT /BOOTLOG.TXT 2>/dev/null || true
 
+# The live image stubs the Secret Service and the COSMIC portal D-Bus
+# activation to /usr/bin/true (see customize_airootfs.sh). The installed
+# system needs the real services: restore the saved package files, and drop
+# any stub that has no original so D-Bus does not activate a no-op.
+for orig in /usr/share/dbus-1/services/*.service.cosmalia-original; do
+    [[ -f "$orig" ]] || continue
+    stub="${orig%.cosmalia-original}"
+    mv -f -- "$orig" "$stub"
+    chmod 0644 "$stub"
+    say "restored D-Bus activation: ${stub##*/}"
+done
+for svc in org.freedesktop.secrets org.freedesktop.impl.portal.desktop.cosmic; do
+    stub="/usr/share/dbus-1/services/$svc.service"
+    if [[ -f "$stub" ]] && grep -q '^Exec=/usr/bin/true$' "$stub"; then
+        rm -f -- "$stub"
+        say "removed live-only D-Bus stub: ${stub##*/}"
+    fi
+done
+
 # Calamares' machineid module calls systemd-machine-id-setup (no systemd on
 # Artix), so generate a D-Bus compatible machine id here instead.
 if [[ ! -s /etc/machine-id ]] || grep -q uninitialized /etc/machine-id; then
@@ -90,6 +109,9 @@ say "autologin user: $newuser"
 # the user to wheel (see users.conf) but sudoersConfigureWithGroup is off, so
 # install the drop-in ourselves; otherwise the installed user cannot sudo.
 usermod -aG wheel "$newuser" >/dev/null 2>&1 || true
+# Backlight brightness and render nodes are group-owned by video; without
+# this the installed user cannot write the backlight sysfs or /dev/dri nodes.
+usermod -aG video "$newuser" >/dev/null 2>&1 || true
 install -d -m 0755 /etc/sudoers.d
 printf '%%wheel ALL=(ALL:ALL) ALL\n' >/etc/sudoers.d/99-cosmalia-wheel
 chmod 0440 /etc/sudoers.d/99-cosmalia-wheel

@@ -127,10 +127,12 @@ for bin in "$comp" "$noctalia" "$settingsd"; do
     fi
 done
 
-# The cosmic-comp package provides /usr/bin/cosmic-comp. Warn
-# instead of refusing to log in if the traffic-light decorations are missing.
-if ! /usr/bin/pacman -Qq cosmic-comp >/dev/null 2>&1; then
-    say "warning: cosmic-comp is not installed"
+# Either the upstream package or the preferred cosmic-comp-traffic fork can
+# provide /usr/bin/cosmic-comp. pacman -Q does not resolve "provides", so
+# check both names; the binary check above is what actually matters.
+if ! /usr/bin/pacman -Qq cosmic-comp >/dev/null 2>&1 &&
+   ! /usr/bin/pacman -Qq cosmic-comp-traffic >/dev/null 2>&1; then
+    say "warning: no cosmic-comp provider package is installed"
 fi
 
 # cosmic-comp picks its backend from the environment (src/backend/mod.rs):
@@ -146,7 +148,9 @@ fi
 # and any stale portals before starting fresh.
 if /usr/bin/dinitctl --user is-started cosmalia-session.target 2>/dev/null; then
     say "stopping stale cosmalia-session.target from a previous session"
-    /usr/bin/dinitctl --user stop cosmalia-session.target >>"$log" 2>&1 || true
+    # Bounded like cleanup() below: a hung service must not block login.
+    /usr/bin/timeout 10 /usr/bin/dinitctl --user stop cosmalia-session.target \
+        >>"$log" 2>&1 || true
 fi
 
 stamp="$XDG_RUNTIME_DIR/.cosmalia-session-start"
@@ -230,6 +234,33 @@ else
     say "warning: no non-simpledrm card after 20s; trying the compositor anyway"
 fi
 
+# Portal backends are D-Bus activated, not dinit services, so there is no unit
+# to stop. Kill only this session's portals (or ones whose Wayland socket is
+# already gone): a second login must not take down another session's portals.
+# Accept both /usr/lib and /usr/libexec layouts.
+portal_display() {
+    /usr/bin/tr '\0' '\n' <"/proc/$1/environ" 2>/dev/null |
+        /usr/bin/sed -n 's/^WAYLAND_DISPLAY=//p' | /usr/bin/head -n 1
+}
+
+stop_portals() {
+    portal_pids=$(/usr/bin/pgrep -u "$user" \
+        -f '^/usr/(lib|libexec)/xdg-desktop-portal' 2>/dev/null || true)
+    printf '%s\n' "$portal_pids" | while IFS= read -r pid; do
+        [ -n "$pid" ] || continue
+        disp=$(portal_display "$pid")
+        case $disp in
+            /*) sock=$disp ;;
+            *) sock="$XDG_RUNTIME_DIR/$disp" ;;
+        esac
+        if [ -z "$disp" ] || [ ! -S "$sock" ] ||
+           { [ -n "${WAYLAND_DISPLAY:-}" ] && [ "$disp" = "$WAYLAND_DISPLAY" ]; }; then
+            say "stopping portal process $pid (display=${disp:-none})"
+            /usr/bin/kill "$pid" >>"$log" 2>&1 || true
+        fi
+    done
+}
+
 # On logout the session scope SIGTERMs this script, and even a plain
 # "kill <script>" should not leave the shell and the portals behind.
 cleanup() {
@@ -239,11 +270,7 @@ cleanup() {
     # timeout) gives them a chance to exit before logind tears down the scope.
     /usr/bin/timeout 10 /usr/bin/dinitctl --user stop cosmalia-session.target \
         >>"$log" 2>&1 || true
-    # The portals are D-Bus activated, not dinit services: there is no unit
-    # to stop. Kill the user's portal processes so a logout cannot leave a
-    # cosmic/gtk backend behind with a stale WAYLAND_DISPLAY.
-    /usr/bin/pkill -u "$user" -f '^/usr/lib/xdg-desktop-portal' \
-        >>"$log" 2>&1 || true
+    stop_portals
 }
 trap 'cleanup; [ -n "${comp_pid:-}" ] && kill "$comp_pid" 2>/dev/null; exit 143' TERM INT HUP
 
@@ -315,11 +342,14 @@ diagnose_drm() {
 save_log_to_usb() {
     esp=/dev/disk/by-label/ARCHISO_EFI
     [ -e "$esp" ] || return 0
-    mnt=/tmp/.cosmalia-esplog
-    /usr/bin/sudo -n /bin/mkdir -p "$mnt" 2>/dev/null || return 0
-    /usr/bin/sudo -n /bin/mount -t vfat -o rw,umask=000 "$esp" "$mnt" 2>/dev/null || return 0
-    /usr/bin/sudo -n /bin/cp "$log" "$mnt/SESSIONLOG.TXT" 2>/dev/null || true
-    /usr/bin/sudo -n /bin/umount "$mnt" 2>/dev/null || true
+    # Private, unique mount point: a fixed world-writable /tmp directory would
+    # let another user race the mount or read the log.
+    mnt=$(/usr/bin/mktemp -d /tmp/.cosmalia-esplog.XXXXXX) || return 0
+    if /usr/bin/sudo -n /bin/mount -t vfat -o rw,umask=077 "$esp" "$mnt" 2>/dev/null; then
+        /usr/bin/sudo -n /bin/cp "$log" "$mnt/SESSIONLOG.TXT" 2>/dev/null || true
+        /usr/bin/sudo -n /bin/umount "$mnt" 2>/dev/null || true
+    fi
+    /usr/bin/rmdir "$mnt" 2>/dev/null || true
 }
 
 # Start the compositor. A slow GPU driver can make the first attempt fail
@@ -432,8 +462,7 @@ if [ -n "$sock" ]; then
     # means D-Bus will never start a fresh one. Stop the user's portal
     # processes here; D-Bus restarts them on the next request with the
     # activation environment published above.
-    /usr/bin/pkill -u "$user" -f '^/usr/lib/xdg-desktop-portal' \
-        >>"$log" 2>&1 || true
+    stop_portals
 
     # cosmalia-session.target pulls in noctalia and
     # cosmic-settings-daemon. dinit supervises them from here on:

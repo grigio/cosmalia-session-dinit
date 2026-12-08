@@ -1,12 +1,12 @@
 # Cosmalia live ISO (Artix Linux / dinit)
 
-Self-contained build project, kept in `/tmp/opencode/cosmalia-session-dinit-iso`
-so the `cosmalia-session-dinit` checkout stays clean (no uncommitted files
-spread through it). It builds the package from `SESSION_SRC_DIR`, defaulting
-to `~/Code/cosmalia-session-dinit`. Build scratch (`local-repo/`, mkarchiso
-work dir) stays outside the checkout, but the finished ISO goes to the
-**project's `iso/out/`** (gitignored, and chowned back to the invoking user).
-`build.sh` refuses to put packages or scratch anywhere inside `SRC_DIR`.
+Self-contained build project, living in the checkout at `iso/`. It builds the
+package from `SESSION_SRC_DIR`, which defaults to the repository containing
+this script. Build scratch (`local-repo/`, mkarchiso work dir) defaults to
+`/tmp/opencode/...` and stays outside the checkout, but the finished ISO goes
+to the **project's `iso/out/`** (gitignored, and chowned back to the invoking
+user). `build.sh` refuses to put packages or scratch inside `SRC_DIR` or at
+unsafe paths such as `/`, `$HOME` or `/tmp` itself.
 
 A minimal **Artix Linux** live ISO that boots with **dinit** (no systemd) and
 drops straight into the Cosmalia desktop (`cosmic-comp` + Noctalia). The login
@@ -33,7 +33,11 @@ which is based on CachyOS + systemd + gtkgreet.
   build time (a no-op for the pinned release, see below).
 - **Browser:** `ungoogled-chromium` from Artix galaxy (fallback `firefox`).
   The chosen package is written into `packages.x86_64` and pinned in the
-  Noctalia dock. Override with `COSMALIA_BROWSER=<pkg>`.
+  Noctalia dock. Override with `COSMALIA_BROWSER=<pkg>`. `cosmic-screenshot`
+  and `fastfetch` (both from galaxy) ship for screenshots and system info.
+- Live-only D-Bus stubs for the Secret Service and COSMIC portal backend are
+  saved as `*.service.cosmalia-original` before being replaced with no-ops;
+  `cosmalia-postinstall` restores the real files on the installed system.
 - Trimmed: no docs/man/locale via `NoExtract`, zstd squashfs level 3, no
   KDE/GNOME, buggy cosmic portal + keyring prompter disabled with D-Bus
   `/usr/bin/true` stubs. Screenshots use grim|satty + the wlr portal.
@@ -109,13 +113,16 @@ A build host with a newer libalpm writes `%INSTALLED_DB%` into every local
 package database record; the Artix pacman in the image warns on every call.
 `customize_airootfs.sh` strips that key from `/var/lib/pacman/local/*/desc`.
 
-`cosmic-comp-traffic` is downloaded from the pinned release (`epoch-1.12.0`,
-asset `cosmic-comp-traffic-1.12.0-42-x86_64.pkg.tar.zst`) into `packages/`
-(override with `COSMIC_COMP_PKG`). `build.sh` also rewrites any `.PKGINFO`
+`cosmic-comp-traffic` is downloaded from the pinned release (`epoch-1.12.0`)
+into `packages/`; `build.sh` discovers the newest published asset dynamically
+because older builds are pruned from the release (override with
+`COSMIC_COMP_PKG` or `COSMIC_COMP_TAG`). Set `COSMIC_COMP_SHA256` — or drop a
+`<asset>.sha256` sidecar next to a local package — to verify the download
+against a published checksum. `build.sh` also rewrites any `.PKGINFO`
 dependency `systemd-libs` to `libelogind`: Artix has no `systemd-libs`, and the
 compositor has no direct `libsystemd` need — its `libseat` is linked against
 `libelogind` on Artix. The pinned release does not declare `systemd-libs`, so
-this is currently a no-op. `COSMIC_COMP_TAG` overrides the release tag.
+this is currently a no-op.
 
 ## Bootloader: Limine everywhere
 
@@ -203,9 +210,14 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
 `test-installer.sh` is only the first stage: it stops its VM when it exits, so
 `installer-drive.py` needs a VM kept alive by `run-installer-vm.sh` (which is
 what the full script does). `./test-installed.sh` can boot the resulting disk
-on its own; the installed image intentionally has no guest agent, so its probe
-falls back to the desktop screenshot and the disk must be mounted directly to
-inspect files such as `~/.config/user-dirs.dirs`.
+on its own. The installed image intentionally disables qemu-ga, so
+`installed-probe.py` falls back to the serial console. It logs in as `root`
+with the password set by `installer-drive.py` (or as that account if QGA is
+unavailable and the user is known), then discovers the installed non-system
+user dynamically and runs the same checks; QGA is used when available. All
+probes now fail the test run with a non-zero exit status when an assertion
+fails. The disk can still be mounted directly to inspect files such as
+`~/.config/user-dirs.dirs`.
 
 Evidence lands in `test-results/installer/`: `installer-report.txt`,
 `installer-welcome.png`, `final-installed-page.png`, `installed-report.txt`,
@@ -320,12 +332,13 @@ cosmalia-session-dinit/iso/   # in the git checkout; also mirrored in /tmp
 ├── run.sh            # interactive QEMU with host internet
 ├── qemu-probe.py     # serial-console + HMP probe used by test.sh
 ├── out/              # generated ISOs (gitignored, chowned to the builder)
+├── common.sh         # shared ISO-discovery helper for the test scripts
+├── tools/mkarchiso   # vendored build tool, with bios/uefi.limine
 ├── profile/
 │   ├── profiledef.sh
 │   ├── packages.x86_64
 │   ├── pacman.conf                # template; @REPO_DIR@ substituted by build.sh
 │   ├── mirrorlist-artix
-│   ├── tools/mkarchiso            # vendored build tool, with bios/uefi.limine
 │   ├── limine/limine.conf         # BIOS+UEFI menu (mkarchiso substitutes tokens)
 │   └── airootfs/                  # copied into the image before pacstrap
 ```

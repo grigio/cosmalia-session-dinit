@@ -4,9 +4,11 @@
 set -euo pipefail
 
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common.sh
+. "$ISO_DIR/common.sh"
 RESULT="${INSTALLER_RESULT_DIR:-$ISO_DIR/test-results/installer}"
-ISO="${INSTALLER_ISO:-$(ls -t "$ISO_DIR"/out/*.iso 2>/dev/null | head -1)}"
-[[ -n "$ISO" ]] || { echo "No ISO found in $ISO_DIR/out; run ./build.sh first" >&2; exit 1; }
+ISO="${INSTALLER_ISO:-$(find_latest_iso "$ISO_DIR")}"
+[[ -n "$ISO" ]] || { echo "No ISO found; run ./build.sh first" >&2; exit 1; }
 
 mkdir -p "$RESULT"
 cp -f /usr/share/edk2/x64/OVMF_VARS.4m.fd "$RESULT/OVMF_VARS.fd"

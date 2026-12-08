@@ -4,4 +4,4 @@
 # static permissions only keep cosmic-comp from getting "Permission denied"
 # on /dev/dri/card* when it starts before the session is fully registered.
 SUBSYSTEM=="drm", KERNEL=="card[0-9]*", GROUP="video", MODE="0660"
-SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="video", MODE="0666"
+SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="video", MODE="0660"

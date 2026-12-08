@@ -56,9 +56,12 @@ if (( missing )); then
     exit 1
 fi
 
-if ! pacman -Qq cosmic-comp >/dev/null 2>&1; then
-    echo "warning: cosmic-comp is not installed; /usr/bin/cosmic-comp is missing" >&2
-    echo "         Install it with: sudo pacman -S cosmic-comp" >&2
+# pacman -Q does not resolve "provides": the cosmic-comp-traffic fork supplies
+# /usr/bin/cosmic-comp without owning the cosmic-comp package name.
+if ! pacman -Qq cosmic-comp >/dev/null 2>&1 &&
+   ! pacman -Qq cosmic-comp-traffic >/dev/null 2>&1; then
+    echo "warning: no cosmic-comp provider package is installed" >&2
+    echo "         Install cosmic-comp or cosmic-comp-traffic." >&2
 fi
 
 while IFS= read -r -d '' f; do

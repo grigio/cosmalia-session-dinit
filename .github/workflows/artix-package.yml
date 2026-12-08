@@ -105,15 +105,28 @@ jobs:
           cd /tmp/pkgout
           mapfile -t assets < /tmp/assets.txt
 
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $TAG exists, uploading assets"
-            gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          # Describe what changed since the previous release tag. fetch-depth: 0
+          # makes every tag available, so this also works for workflow_dispatch.
+          prev_tag=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [[ -n "$prev_tag" ]]; then
+            section_header="### Changes since \`$prev_tag\`"
+            range="$prev_tag..$TAG"
           else
-            notes=$(cat <<EOF
+            section_header="### Commits in this release"
+            range="$TAG"
+          fi
+          commit_log=$(git log --pretty=format:'- %s (%h)' "$range")
+          if [[ -n "$commit_log" ]]; then
+            commit_section=$(printf '\n%s\n\n%s\n' "$section_header" "$commit_log")
+          else
+            commit_section=""
+          fi
+
+          notes=$(cat <<EOF
           Artix Linux package of [Cosmalia](https://github.com/$GITHUB_REPOSITORY)
           \`$TAG\`: the opinionated XDG session (launcher, session entry and
           dinit user services) for cosmic-comp + Noctalia.
-
+          $commit_section
           ### Install
 
           \`\`\`sh
@@ -135,11 +148,13 @@ jobs:
           sudo cosmalia-session-default
           \`\`\`
 
-          Needs \`cosmic-comp\`, \`noctalia\`, \`cosmic-settings\`,
-          \`cosmic-settings-daemon\`, \`cosmic-screenshot\`,
-          \`xdg-desktop-portal-cosmic\`, \`polkit\`,
-          \`gnome-keyring\` and \`wireplumber\`. Replaces the old
-          \`cosmalia-session\` package.
+          Needs \`cosmic-comp\` (or the \`cosmic-comp-traffic\` fork),
+          \`noctalia\`, \`cosmic-settings\`, \`cosmic-settings-daemon\`,
+          \`xdg-desktop-portal-cosmic\`, \`polkit\`, \`gnome-keyring\` and
+          \`wireplumber\`. The live ISO also ships \`cosmic-screenshot\` and
+          \`fastfetch\`. Use this package instead of the old
+          \`cosmalia-session\` on systemd-free systems; for systemd use
+          [cosmalia-session](https://github.com/grigio/cosmalia-session).
 
           ### Revert
 
@@ -148,6 +163,11 @@ jobs:
           \`\`\`
           EOF
             )
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG exists, uploading assets and refreshing notes"
+            gh release upload "$TAG" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          else
             gh release create "$TAG" "${assets[@]}" \
               --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" \

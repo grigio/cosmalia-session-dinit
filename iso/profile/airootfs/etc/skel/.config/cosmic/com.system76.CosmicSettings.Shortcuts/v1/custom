@@ -55,11 +55,6 @@
     // ── Screenshot: 5s delay -> region -> satty -> clipboard ──────────────
     (modifiers: [], key: "Print"): Spawn("sleep 5 && sh -c 'grim -g \"$(slurp)\" - | satty --filename - --actions-on-enter save-to-clipboard'"),
 
-    // ── OBS scenes / recording ────────────────────────────────────────────
-    (modifiers: [Alt], key: "1"): Spawn("obs-cmd scene switch fullin"),
-    (modifiers: [Alt], key: "2"): Spawn("obs-cmd scene switch @promo"),
-    (modifiers: [Alt], key: "3"): Spawn("obs-cmd scene switch @desk-cam"),
-    (modifiers: [Alt], key: "5"): Spawn("obs-cmd scene switch @techo-academy"),
-    (modifiers: [Alt], key: "e"): Spawn("obs-cmd scene switch @outro"),
-    (modifiers: [Alt], key: "r"): Spawn("obs-cmd recording toggle"),
+    // ── System info (fastfetch ships in the image) ─────────────────────────
+    (modifiers: [Super, Shift], key: "f"): Spawn("alacritty -e fastfetch"),
 }

@@ -4,10 +4,10 @@
 set -euo pipefail
 
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common.sh
+. "$ISO_DIR/common.sh"
 RESULT="${TEST_RESULT_DIR:-$ISO_DIR/test-results/bios}"
-SRC_DIR="${SESSION_SRC_DIR:-$HOME/Code/cosmalia-session-dinit}"
-ISO="$(find "$SRC_DIR/iso/out" "$ISO_DIR/out" -maxdepth 1 -name '*.iso' \
-    -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
+ISO="$(find_latest_iso "$ISO_DIR")"
 [[ -n "$ISO" ]] || { echo "No ISO found; run ./build.sh first" >&2; exit 1; }
 
 mkdir -p "$RESULT"

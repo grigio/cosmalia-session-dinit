@@ -14,19 +14,37 @@ set -euo pipefail
 
 say() { printf 'cosmalia-limine-install: %s\n' "$*"; }
 
-esp="$(awk '$3 == "vfat" { print $2; exit }' /etc/fstab 2>/dev/null || true)"
+# Prefer the conventional ESP mount points; only fall back to "first vfat"
+# when manual partitioning used something else (the first vfat entry could be
+# a data partition, so this is a last resort).
+esp="$(awk '$3 == "vfat" && ($2 == "/boot/efi" || $2 == "/efi" || $2 == "/boot") { print $2; exit }' /etc/fstab 2>/dev/null || true)"
+[[ -n "$esp" ]] || esp="$(awk '$3 == "vfat" { print $2; exit }' /etc/fstab 2>/dev/null || true)"
 [[ -n "$esp" ]] || esp="/boot/efi"
 [[ -d "$esp" ]] || { say "no ESP at $esp"; exit 1; }
 
-root_uuid="$(awk '$2 == "/" && $1 ~ /^UUID=/ { sub(/^UUID=/, "", $1); print $1; exit }' /etc/fstab)"
-[[ -n "$root_uuid" ]] || { say "could not find root UUID in /etc/fstab"; exit 1; }
+# fstab may use UUID=, LABEL=, PARTUUID= or a plain device. Limine needs a
+# stable root identifier: keep explicit tags, resolve plain devices to UUID.
+root_entry="$(awk '$2 == "/" { print $1; exit }' /etc/fstab 2>/dev/null || true)"
+case "$root_entry" in
+    UUID=*|LABEL=*|PARTUUID=*) root_spec="$root_entry" ;;
+    *)
+        root_uuid="$(findmnt -n -o UUID / 2>/dev/null || true)"
+        root_spec="${root_uuid:+UUID=$root_uuid}"
+        [[ -n "$root_spec" ]] || root_spec="$root_entry"
+        ;;
+esac
+[[ -n "$root_spec" ]] || { say "could not determine the root device from /etc/fstab"; exit 1; }
 
 # Kernel and initramfs live at the ESP root so limine.conf can use boot():/.
 if [[ "$esp" != "/boot" ]]; then
-    for f in /boot/vmlinuz-linux /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img; do
+    for f in /boot/vmlinuz-linux /boot/initramfs-linux.img; do
         [[ -f "$f" ]] || { say "missing boot file $f"; exit 1; }
         cp -f "$f" "$esp/$(basename "$f")"
     done
+    # Optional second preset; the menu entry below is only written when it exists.
+    if [[ -f /boot/initramfs-linux-fallback.img ]]; then
+        cp -f /boot/initramfs-linux-fallback.img "$esp/initramfs-linux-fallback.img"
+    fi
 fi
 
 cat >"$esp/limine.conf" <<EOF
@@ -38,14 +56,20 @@ remember_last_entry: yes
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/initramfs-linux.img
-    cmdline: root=UUID=$root_uuid rw quiet nowatchdog
+    cmdline: root=$root_spec rw quiet nowatchdog
+EOF
+# The fallback initramfs is optional (mkinitcpio presets can drop it). Do not
+# write a menu entry that would fail to boot when the file is absent.
+if [[ -f "$esp/initramfs-linux-fallback.img" ]]; then
+    cat >>"$esp/limine.conf" <<EOF
 
 /Cosmalia (fallback initramfs)
     protocol: linux
     path: boot():/vmlinuz-linux
     module_path: boot():/initramfs-linux-fallback.img
-    cmdline: root=UUID=$root_uuid rw quiet nowatchdog
+    cmdline: root=$root_spec rw quiet nowatchdog
 EOF
+fi
 chmod 0644 "$esp/limine.conf"
 
 efi_src="$(limine --print-datadir 2>/dev/null || printf /usr/share/limine)"
@@ -59,7 +83,7 @@ if [[ -f "$efi_src/limine-bios.sys" ]]; then
 fi
 
 src="$(findmnt -n -o SOURCE "$esp" 2>/dev/null || true)"
-disk="$(lsblk -n -o PKNAME "$src" 2>/dev/null || true)"
+disk="$(lsblk -n -o PKNAME "$src" 2>/dev/null | tr -d '[:space:]' || true)"
 
 # --- UEFI: fallback \EFI\BOOT\BOOTX64.EFI -----------------------------------
 if [[ -d /sys/firmware/efi ]]; then
@@ -67,7 +91,8 @@ if [[ -d /sys/firmware/efi ]]; then
     cp -f "$efi_src/BOOTX64.EFI" "$esp/EFI/BOOT/BOOTX64.EFI"
 
     if command -v efibootmgr >/dev/null 2>&1; then
-        part="$(grep -oE '[0-9]+$' <<<"$src" || true)"
+        # Ask lsblk for the real partition number (NVMe names can end in p1).
+        part="$(lsblk -n -o PARTN "$src" 2>/dev/null | tr -d '[:space:]' || true)"
         if [[ -n "$disk" && -n "$part" ]]; then
             efibootmgr -c -d "/dev/$disk" -p "$part" -L Cosmalia \
                 -l '\EFI\BOOT\BOOTX64.EFI' >/dev/null 2>&1 || true
@@ -82,17 +107,21 @@ else
     if [[ -n "$disk" ]] && command -v lsblk >/dev/null 2>&1; then
         bios_part="$(lsblk -n -o NAME,PARTTYPE "/dev/$disk" 2>/dev/null |
             awk '$2 == "21686148-6449-6E6F-744E-656564454649" { print $1; exit }')"
-        part="${bios_part##*[a-z]}"
+        if [[ -n "$bios_part" ]]; then
+            part="$(lsblk -n -o PARTN "/dev/$bios_part" 2>/dev/null | tr -d '[:space:]' || true)"
+        fi
     fi
     if [[ -n "$disk" ]]; then
-        if [[ -n "$part" ]]; then
-            limine bios-install "/dev/$disk" "$part" >/dev/null 2>&1 ||
-                say "limine bios-install failed (non-fatal)"
-        else
-            limine bios-install "/dev/$disk" >/dev/null 2>&1 ||
-                say "limine bios-install failed: no BIOS boot partition on GPT disk (non-fatal)"
+        args=()
+        if [[ -n "$part" ]]; then args+=("$part"); fi
+        if ! limine bios-install "/dev/$disk" "${args[@]}" >/dev/null 2>&1; then
+            if [[ -n "$part" ]]; then
+                say "limine bios-install failed on /dev/$disk (BIOS boot partition $part)"
+                exit 1
+            fi
+            say "limine bios-install failed (no BIOS boot partition; UEFI boot still works)"
         fi
     fi
 fi
 
-say "installed Limine with entries in $esp/limine.conf (root UUID=$root_uuid)"
+say "installed Limine with entries in $esp/limine.conf (root=$root_spec)"

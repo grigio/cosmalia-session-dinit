@@ -7,13 +7,11 @@
 set -euo pipefail
 
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common.sh
+. "$ISO_DIR/common.sh"
 RESULT="${RUN_RESULT_DIR:-$ISO_DIR/run}"
-# build.sh writes to the project's iso/out; older builds used this script's
-# own out/ directory. Accept either, newest first.
-SRC_DIR="${SESSION_SRC_DIR:-$HOME/Code/cosmalia-session-dinit}"
-ISO="$(find "$SRC_DIR/iso/out" "$ISO_DIR/out" -maxdepth 1 -name '*.iso' \
-    -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
-[[ -n "$ISO" ]] || { echo "No ISO found in $SRC_DIR/iso/out or $ISO_DIR/out; run ./build.sh first" >&2; exit 1; }
+ISO="$(find_latest_iso "$ISO_DIR")"
+[[ -n "$ISO" ]] || { echo "No ISO found; run ./build.sh first" >&2; exit 1; }
 
 # Interface names are limited to 15 characters, hence the short name here.
 TAP="tap-cosdinit"
@@ -25,14 +23,22 @@ UPLINK="$(ip route | awk '/default/{print $5; exit}')"
 OLD_FORWARD="$(cat /proc/sys/net/ipv4/ip_forward)"
 DNSMASQ_PID=""
 cleanup() {
-  [[ -f "$RESULT/dnsmasq.pid" ]] && sudo kill "$(cat "$RESULT/dnsmasq.pid")" 2>/dev/null || true
+  # A stale pid file may name an unrelated process; only kill a real dnsmasq.
+  if [[ -f "$RESULT/dnsmasq.pid" ]]; then
+    pid=$(cat "$RESULT/dnsmasq.pid" 2>/dev/null || true)
+    if [[ -n "$pid" && -r "/proc/$pid/cmdline" ]] &&
+       grep -qa dnsmasq "/proc/$pid/cmdline" 2>/dev/null; then
+      sudo kill "$pid" 2>/dev/null || true
+    fi
+  fi
   [[ -n "$DNSMASQ_PID" ]] && kill "$DNSMASQ_PID" 2>/dev/null || true
   sudo nft delete table inet cosmalia_dinit_share 2>/dev/null || true
   sudo ip link del "$TAP" 2>/dev/null || true
   sudo sysctl -w net.ipv4.ip_forward="$OLD_FORWARD" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-trap 'exit 0' TERM INT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 echo "==> Setting up TAP $TAP ($HOST_IP) -> $UPLINK NAT"
 sudo ip tuntap add dev "$TAP" mode tap user "$(id -u)"
@@ -40,6 +46,7 @@ sudo ip addr add "$HOST_IP/24" dev "$TAP"
 sudo ip link set "$TAP" up
 sudo sysctl -w net.ipv4.ip_forward=1 >/dev/null
 
+sudo nft delete table inet cosmalia_dinit_share 2>/dev/null || true
 sudo nft add table inet cosmalia_dinit_share
 sudo nft add chain inet cosmalia_dinit_share postrouting '{ type nat hook postrouting priority srcnat; }'
 sudo nft add chain inet cosmalia_dinit_share forward '{ type filter hook forward priority filter; policy accept; }'

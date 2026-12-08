@@ -45,6 +45,11 @@ noctalia
 cosmic-settings
 cosmic-settings-daemon
 cosmic-icon-theme
+# cosmic-screenshot is used by COSMIC's screenshot shortcut and appears in the
+# package release notes; ship it so the shortcut works out of the box.
+cosmic-screenshot
+# fastfetch is a small system-info tool used from the terminal/dock.
+fastfetch
 alacritty
 
 # browser line (ungoogled-chromium from Artix galaxy) is appended by build.sh

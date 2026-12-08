@@ -43,8 +43,8 @@ _cosmalia_bootlog() {
     if ! mountpoint -q "$_cosmalia_espmnt" 2>/dev/null; then
         # Some firmwares need a moment before the partition is usable; try
         # both an explicit vfat mount and filesystem autodetection.
-        mount -t vfat -o rw,umask=000 "$_cosmalia_espdev" "$_cosmalia_espmnt" 2>/dev/null ||
-            mount -o rw,umask=000 "$_cosmalia_espdev" "$_cosmalia_espmnt" 2>/dev/null ||
+        mount -t vfat -o rw,umask=077 "$_cosmalia_espdev" "$_cosmalia_espmnt" 2>/dev/null ||
+            mount -o rw,umask=077 "$_cosmalia_espdev" "$_cosmalia_espmnt" 2>/dev/null ||
             return 0
     fi
     printf '%s %s\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)" "$*" >>"$_cosmalia_espmnt/BOOTLOG.TXT" 2>/dev/null || true

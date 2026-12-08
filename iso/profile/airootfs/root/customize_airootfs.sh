@@ -6,8 +6,20 @@ set -euo pipefail
 # D-Bus stubs: a live session must not show a keyring password prompt, and the
 # cosmic portal backend is explicitly unused (Screenshot/ScreenCast go to wlr).
 # Keep the packages installed so dependencies stay satisfied, but make their
-# D-Bus activation targets no-ops.
+# D-Bus activation targets no-ops in the *live* image.
+#
+# The real activation files are saved with a .cosmalia-original suffix so the
+# installed system can get them back: cosmalia-postinstall restores each
+# original over its stub and drops stubs with no original. Without this, an
+# installed system would have no Secret Service and no COSMIC portal backend.
 # ---------------------------------------------------------------------------
+for svc in org.freedesktop.secrets org.freedesktop.impl.portal.desktop.cosmic; do
+    service_file="/usr/share/dbus-1/services/$svc.service"
+    if [[ -f "$service_file" ]]; then
+        cp -a -- "$service_file" "$service_file.cosmalia-original"
+    fi
+done
+
 cat >/usr/share/dbus-1/services/org.freedesktop.secrets.service <<'EOF'
 [D-BUS Service]
 Name=org.freedesktop.secrets

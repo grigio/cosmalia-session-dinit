@@ -3,13 +3,11 @@
 set -euo pipefail
 
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common.sh
+. "$ISO_DIR/common.sh"
 RESULT="${TEST_RESULT_DIR:-$ISO_DIR/test-results}"
-# build.sh writes to the project's iso/out; older builds used this script's
-# own out/ directory. Accept either, newest first.
-SRC_DIR="${SESSION_SRC_DIR:-$HOME/Code/cosmalia-session-dinit}"
-ISO="$(find "$SRC_DIR/iso/out" "$ISO_DIR/out" -maxdepth 1 -name '*.iso' \
-    -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"
-[[ -n "$ISO" ]] || { echo "No ISO found in $SRC_DIR/iso/out or $ISO_DIR/out; run ./build.sh first" >&2; exit 1; }
+ISO="$(find_latest_iso "$ISO_DIR")"
+[[ -n "$ISO" ]] || { echo "No ISO found; run ./build.sh first" >&2; exit 1; }
 
 mkdir -p "$RESULT"
 cp -f /usr/share/edk2/x64/OVMF_VARS.4m.fd "$RESULT/OVMF_VARS.fd"
