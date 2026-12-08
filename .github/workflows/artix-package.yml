@@ -107,7 +107,9 @@ jobs:
 
           # Describe what changed since the previous release tag. fetch-depth: 0
           # makes every tag available, so this also works for workflow_dispatch.
-          prev_tag=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          # The assets live in /tmp/pkgout, but git history is in the checkout.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          prev_tag=$(git -C "$GITHUB_WORKSPACE" describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
           if [[ -n "$prev_tag" ]]; then
             section_header="### Changes since \`$prev_tag\`"
             range="$prev_tag..$TAG"
@@ -115,7 +117,7 @@ jobs:
             section_header="### Commits in this release"
             range="$TAG"
           fi
-          commit_log=$(git log --pretty=format:'- %s (%h)' "$range")
+          commit_log=$(git -C "$GITHUB_WORKSPACE" log --pretty=format:'- %s (%h)' "$range")
           if [[ -n "$commit_log" ]]; then
             commit_section=$(printf '\n%s\n\n%s\n' "$section_header" "$commit_log")
           else
