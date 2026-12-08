@@ -148,4 +148,22 @@ rm -f /etc/dinit.d/boot.d/qemu-ga
 # tty1 belongs to greetd; dinit-rc's stock getty must not race it.
 rm -f /usr/lib/dinit.d/boot.d/agetty
 
+# --- XDG user dirs ----------------------------------------------------------
+# Calamares normally copies /etc/skel, but make the standard user dirs
+# explicit: file choosers and dock shortcuts must not depend on skel handling.
+xdg_user_dirs=(Desktop Downloads Templates Public Documents Music Pictures Videos)
+for home in /home/*; do
+    [[ -d "$home" ]] || continue
+    owner=${home##*/}
+    id "$owner" >/dev/null 2>&1 || continue
+    install -d -m 0755 -o "$owner" -g "$owner" "$home/.config"
+    if [[ ! -f "$home/.config/user-dirs.dirs" && -f /etc/skel/.config/user-dirs.dirs ]]; then
+        cp -f /etc/skel/.config/user-dirs.dirs "$home/.config/user-dirs.dirs"
+        chown "$owner:$owner" "$home/.config/user-dirs.dirs"
+    fi
+    for d in "${xdg_user_dirs[@]}"; do
+        install -d -m 0755 -o "$owner" -g "$owner" "$home/$d"
+    done
+done
+
 say "installed system configured (user=$newuser, kernel=$kver)"

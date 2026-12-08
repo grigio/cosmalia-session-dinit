@@ -44,6 +44,10 @@ export XDG_CURRENT_DESKTOP=cosmalia:COSMIC
 export NO_AT_BRIDGE=1
 export QT_ACCESSIBILITY=0
 
+# greetd/userspawn do not necessarily export USER; resolve it once so cleanup
+# and the stale-portal kill below never run pkill with an empty -u argument.
+user=${USER:-$(/usr/bin/id -un)}
+
 # greetd autologin leaves LANG unset, which makes the C library report POSIX
 # and cosmic-comp's i18n_embed log "InvalidLanguage" (its parser also rejects
 # the "C" language tag in C.UTF-8). Honour an explicitly configured locale;
@@ -59,11 +63,18 @@ if [ -z "${LANG:-}" ]; then
     fi
 fi
 export LANG
+# LC_ALL wins over LANG: greetd/PAM can leave it at "C", which reintroduces
+# the InvalidLanguage errors LANG is meant to fix.
+case "${LC_ALL:-}" in
+    C|POSIX) unset LC_ALL ;;
+esac
 
-# Keep the user's local bin first for the apps Noctalia spawns, but resolve
-# the session binaries below by absolute path so ~/.local/bin cannot shadow
-# the compositor or the shell.
-export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+# Keep the user's local bin first for apps started *by the session*, but use a
+# trusted PATH for this launcher's own helpers (date, awk, grep, find, ...):
+# a typo or malicious ~/.local/bin/date must not break session startup.
+session_path="$HOME/.local/bin:$PATH"
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -74,6 +85,20 @@ if [ ! -d "$XDG_RUNTIME_DIR" ]; then
     exit 1
 fi
 export XDG_RUNTIME_DIR
+
+# Resolve the XDG base directories once. Unset values already have spec
+# defaults, but dinit services (start from the user manager) and D-Bus-activated
+# portals (start from the bus activation environment) do NOT inherit this
+# shell: publish the resolved values below so custom overrides in the user's
+# profile are honoured everywhere, not just here.
+: "${XDG_CONFIG_HOME:=$HOME/.config}"
+: "${XDG_DATA_HOME:=$HOME/.local/share}"
+: "${XDG_CACHE_HOME:=$HOME/.cache}"
+: "${XDG_STATE_HOME:=$HOME/.local/state}"
+: "${XDG_DATA_DIRS:=/usr/local/share:/usr/share}"
+: "${XDG_CONFIG_DIRS:=/etc/xdg}"
+export XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME \
+       XDG_DATA_DIRS XDG_CONFIG_DIRS
 
 log="$XDG_RUNTIME_DIR/cosmalia-session.log"
 : >"$log"   # per-session log; the daemons themselves log to the journal
@@ -217,7 +242,7 @@ cleanup() {
     # The portals are D-Bus activated, not dinit services: there is no unit
     # to stop. Kill the user's portal processes so a logout cannot leave a
     # cosmic/gtk backend behind with a stale WAYLAND_DISPLAY.
-    /usr/bin/pkill -u "$USER" -f '^/usr/lib/xdg-desktop-portal' \
+    /usr/bin/pkill -u "$user" -f '^/usr/lib/xdg-desktop-portal' \
         >>"$log" 2>&1 || true
 }
 trap 'cleanup; [ -n "${comp_pid:-}" ] && kill "$comp_pid" 2>/dev/null; exit 143' TERM INT HUP
@@ -341,7 +366,15 @@ if [ -n "$sock" ]; then
     export DESKTOP_SESSION=cosmalia
     export XDG_SESSION_CLASS=user
     if [ -z "${XDG_SESSION_ID:-}" ]; then
-        session_id=$(/usr/bin/loginctl show-session "$(/usr/bin/loginctl | /usr/bin/awk -v u="$USER" '$3 == u {print $1; exit}')" -p Id --value 2>/dev/null || true)
+        # column 3 of list-sessions is USER, column 6 is CLASS; require
+        # CLASS=user so a manager session cannot win. SYSTEMD_COLORS=0 keeps
+        # ANSI escapes out of the fields when loginctl is attached to a tty.
+        session_id=$(SYSTEMD_COLORS=0 /usr/bin/loginctl list-sessions --no-legend 2>/dev/null |
+            /usr/bin/awk -v u="$user" '$3 == u && $6 == "user" {print $1; exit}')
+        if [ -z "$session_id" ]; then
+            session_id=$(/usr/bin/loginctl show-user "$user" -p Sessions --value 2>/dev/null |
+                /usr/bin/awk '{print $1}')
+        fi
         if [ -n "$session_id" ]; then
             export XDG_SESSION_ID="$session_id"
         else
@@ -354,9 +387,13 @@ if [ -n "$sock" ]; then
     # No --systemd: there is no systemd user manager here. Without the flag
     # dbus-update-activation-environment still publishes the variables to
     # the session bus, which is what D-Bus-activated portals need.
-    /usr/bin/dbus-update-activation-environment \
+    # Publish the session PATH (with ~/.local/bin first) rather than the
+    # launcher's sanitised PATH; dbus reads the value from our environment.
+    PATH="$session_path" /usr/bin/dbus-update-activation-environment \
         WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE \
         XDG_SESSION_ID XDG_SESSION_CLASS DESKTOP_SESSION XDG_RUNTIME_DIR PATH \
+        XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME \
+        XDG_DATA_DIRS XDG_CONFIG_DIRS \
         LANG NO_AT_BRIDGE QT_ACCESSIBILITY 2>/dev/null || true
     # Noctalia and the D-Bus-activated services need the session ID too:
     # without it Noctalia cannot register its polkit agent, so NetworkManager
@@ -370,7 +407,13 @@ if [ -n "$sock" ]; then
         XDG_SESSION_CLASS="${XDG_SESSION_CLASS:-user}" \
         DESKTOP_SESSION="$DESKTOP_SESSION" \
         XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
-        PATH="$PATH" \
+        XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
+        XDG_DATA_HOME="$XDG_DATA_HOME" \
+        XDG_CACHE_HOME="$XDG_CACHE_HOME" \
+        XDG_STATE_HOME="$XDG_STATE_HOME" \
+        XDG_DATA_DIRS="$XDG_DATA_DIRS" \
+        XDG_CONFIG_DIRS="$XDG_CONFIG_DIRS" \
+        PATH="$session_path" \
         LANG="$LANG" \
         NO_AT_BRIDGE="$NO_AT_BRIDGE" \
         QT_ACCESSIBILITY="$QT_ACCESSIBILITY" 2>/dev/null || true
@@ -389,7 +432,7 @@ if [ -n "$sock" ]; then
     # means D-Bus will never start a fresh one. Stop the user's portal
     # processes here; D-Bus restarts them on the next request with the
     # activation environment published above.
-    /usr/bin/pkill -u "$USER" -f '^/usr/lib/xdg-desktop-portal' \
+    /usr/bin/pkill -u "$user" -f '^/usr/lib/xdg-desktop-portal' \
         >>"$log" 2>&1 || true
 
     # cosmalia-session.target pulls in noctalia and

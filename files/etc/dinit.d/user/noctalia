@@ -15,4 +15,7 @@ after: cosmic-settings-daemon
 # Restart on failure (like systemd Restart=on-failure)
 restart = on-failure
 restart-delay = 1
+# A broken shell must not spin forever; 3 restarts inside dinit's default
+# 10 s window, then stay stopped until the session is restarted.
+restart-limit-count = 3
 stop-timeout = 5

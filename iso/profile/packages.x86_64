@@ -82,6 +82,9 @@ sudo
 iproute2
 inotify-tools
 htop
+# XDG user dirs (Desktop/Downloads/Pictures/...) and xdg-open for apps.
+xdg-user-dirs
+xdg-utils
 octopi
 # cosmic-files file manager (libcosmic); needs no systemd service.
 cosmic-files

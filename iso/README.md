@@ -37,6 +37,11 @@ which is based on CachyOS + systemd + gtkgreet.
 - Trimmed: no docs/man/locale via `NoExtract`, zstd squashfs level 3, no
   KDE/GNOME, buggy cosmic portal + keyring prompter disabled with D-Bus
   `/usr/bin/true` stubs. Screenshots use grim|satty + the wlr portal.
+- XDG: the launcher resolves and publishes the base directories to both D-Bus
+  and the dinit user manager (services/portals do not inherit its shell), and
+  `xdg-user-dirs` + a skel `~/.config/user-dirs.dirs` give the live and
+  installed users working `Desktop`/`Downloads`/`Pictures` paths from the
+  first login. `qemu-probe.py` checks both in the session process environment.
 - **Time sync:** Artix has no `systemd-timesyncd`; `chrony` + `chrony-dinit`
   are installed and `chronyd` is enabled in `boot.d` in both the live image
   and the installed system. Since those packages have no pacman install
@@ -161,10 +166,15 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
 ### VM verification
 
 ```sh
-./test-installer.sh                 # live ISO + blank 40 GiB virtio disk, starts Calamares
-python3 installer-drive.py test-results/installer   # drive the wizard to the end
-./test-installed.sh                 # boot the installed disk without the ISO
+./test-installer-full.sh            # fresh disk -> drive Calamares -> boot installed system
 ```
+
+`test-installer.sh` is only the first stage: it stops its VM when it exits, so
+`installer-drive.py` needs a VM kept alive by `run-installer-vm.sh` (which is
+what the full script does). `./test-installed.sh` can boot the resulting disk
+on its own; the installed image intentionally has no guest agent, so its probe
+falls back to the desktop screenshot and the disk must be mounted directly to
+inspect files such as `~/.config/user-dirs.dirs`.
 
 Evidence lands in `test-results/installer/`: `installer-report.txt`,
 `installer-welcome.png`, `final-installed-page.png`, `installed-report.txt`,

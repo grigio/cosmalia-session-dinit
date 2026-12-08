@@ -77,8 +77,14 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 6. **Env propagation:** no `--systemd` for `dbus-update-activation-environment`.
    Pass `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`,
    `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`,
-   `XDG_RUNTIME_DIR`, `PATH` to both D-Bus activation and `dinitctl --user setenv`.
-   Without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks.
+   `XDG_RUNTIME_DIR`, `PATH`, `LANG`, `NO_AT_BRIDGE`, `QT_ACCESSIBILITY` **and the
+   resolved XDG base dirs** (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`,
+   `XDG_STATE_HOME`, `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS`) to both D-Bus activation
+   and `dinitctl --user setenv`. Without `XDG_SESSION_ID`, Noctalia's lock/idle
+   monitoring breaks; services and portals otherwise resolve config/state
+   independently of the launcher. XDG *user* dirs come from
+   `~/.config/user-dirs.dirs` in skel plus `xdg-user-dirs` (no user session
+   service runs `xdg-user-dirs-update` under dinit).
 7. **Polkit + cgroup:** dinit user services live in `/user-1000.userspawn`, not
    the logind session cgroup, so polkit reports `subject.local/active = false`.
    Authorise NetworkManager by group (`wheel`/`sudo`), not locality.

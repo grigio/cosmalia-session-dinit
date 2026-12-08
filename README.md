@@ -1,4 +1,4 @@
-# Cosmalia. Modern Minimal Linux Desktop under 400Mb Ram on dinit
+# Cosmalia. A minimal COSMIC desktop on dinit (under 1 GB RAM)
 
 ![Cosmalia Desktop](./cosmalia-session-dinit.png)
 
@@ -115,7 +115,7 @@ Already covered, no session entry needed: `dbus-daemon` (user bus), `pipewire`/`
 
 Accessibility is intentionally disabled: the launcher exports `NO_AT_BRIDGE=1` and `QT_ACCESSIBILITY=0`, so GTK/Qt apps cannot D-Bus-activate AT-SPI. Screen readers are not supported. greetd leaves `LANG` unset, so the launcher defaults it to `en_US.UTF-8` (now generated in the live image, with `C.UTF-8` as fallback) to avoid `InvalidLanguage` errors in COSMIC apps.
 
-Portals are **D-Bus activated**, not dinit units. The launcher publishes `WAYLAND_DISPLAY` in the D-Bus activation environment and kills stale portals from previous logins. Via `dinitctl --user setenv` it also passes `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`, `XDG_RUNTIME_DIR`, `PATH`, `NO_AT_BRIDGE` and `QT_ACCESSIBILITY` — without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks.
+Portals are **D-Bus activated**, not dinit units. The launcher publishes the session environment on the D-Bus activation bus and kills stale portals from previous logins. Via `dinitctl --user setenv` it passes `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`, `XDG_RUNTIME_DIR`, `PATH`, `LANG`, `NO_AT_BRIDGE`, `QT_ACCESSIBILITY` and the resolved XDG base directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS`) — without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks, and without the base dirs the services and portals (which do not inherit the launcher's shell) would fall back to different config/state locations than your shell. `xdg-user-dirs` and `xdg-utils` are dependencies; the standard user dirs (`Desktop`, `Downloads`, `Pictures`, …) are mapped in `~/.config/user-dirs.dirs` from the first login.
 
 ```sh
 $ dinitctl --user list

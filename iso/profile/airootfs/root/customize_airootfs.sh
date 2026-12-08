@@ -172,6 +172,25 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
+# XDG user dirs. greetd has no user session service that would run
+# xdg-user-dirs-update, so the standard mapping is shipped in /etc/skel and
+# the directories are created here for both the live user and future users.
+# ---------------------------------------------------------------------------
+xdg_user_dirs=(Desktop Downloads Templates Public Documents Music Pictures Videos)
+install -d -m 0755 /etc/skel/.config
+for d in "${xdg_user_dirs[@]}"; do
+    install -d -m 0755 "/etc/skel/$d"
+done
+if id liveuser >/dev/null 2>&1; then
+    install -d -m 0755 -o liveuser -g liveuser /home/liveuser/.config
+    cp -f /etc/skel/.config/user-dirs.dirs /home/liveuser/.config/user-dirs.dirs
+    chown liveuser:liveuser /home/liveuser/.config/user-dirs.dirs
+    for d in "${xdg_user_dirs[@]}"; do
+        install -d -m 0755 -o liveuser -g liveuser "/home/liveuser/$d"
+    done
+fi
+
+# ---------------------------------------------------------------------------
 # Calamares installer assets and locale.
 # Our /etc/calamares/ configs are safe to ship in the overlay: Artix Calamares
 # installs its defaults under /usr/share/calamares/, not /etc/calamares/.

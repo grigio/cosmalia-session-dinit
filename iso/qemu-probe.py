@@ -147,6 +147,15 @@ def main():
         ("session processes", "pgrep -a 'cosmic-comp|noctalia|cosmic-settings-daemon|greetd|tuigreet' || true"),
         ("wayland socket", "ls -l /run/user/1000/wayland-* 2>&1 || true"),
         ("user dinit services", "sudo -u liveuser env XDG_RUNTIME_DIR=/run/user/1000 dinitctl --user list 2>&1 || true"),
+        ("XDG env in noctalia process",
+         "p=$(pgrep -x noctalia | head -1); "
+         "if [ -n \"$p\" ]; then tr '\\0' '\\n' </proc/$p/environ | "
+         "grep -E '^XDG_(CONFIG|DATA|CACHE|STATE)_HOME=|^XDG_(DATA|CONFIG)_DIRS=' | sort; "
+         "else echo MISSING; fi"),
+        ("XDG user dirs",
+         "cat /home/liveuser/.config/user-dirs.dirs 2>&1 || echo MISSING; "
+         "ls -d /home/liveuser/Desktop /home/liveuser/Downloads "
+         "/home/liveuser/Pictures 2>&1 || true"),
         ("cosmalia log", "cat /run/user/1000/cosmalia-session.log 2>&1 || true"),
         ("packages", "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia greetd greetd-tuigreet alacritty cosmic-settings ungoogled-chromium simdutf 2>&1"),
         ("browser libs", "ldd \"$(command -v ungoogled-chromium)\" 2>&1 | grep 'not found' || echo ALL_LIBS_OK"),

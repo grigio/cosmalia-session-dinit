@@ -57,6 +57,10 @@ depends=(
   polkit
   gnome-keyring
   wireplumber
+  # File choosers and docks use the XDG user dirs (Desktop, Downloads, ...);
+  # xdg-utils provides xdg-open for Noctalia/portal-launched apps.
+  xdg-user-dirs
+  xdg-utils
 )
 optdepends=(
   'polkit-gnome: fallback polkit agent when Noctalia built-in agent is disabled'
@@ -66,6 +70,9 @@ source=()
 sha256sums=()
 
 check() {
+  # CI installs shellcheck, but a plain local `makepkg -fi` must still work
+  # on a machine without it.
+  command -v shellcheck >/dev/null 2>&1 || return 0
   shellcheck -s sh "$startdir/files/usr/bin/cosmalia-session"
   shellcheck -s bash "$startdir/scripts"/*.sh "$startdir/cosmalia-session-dinit.install"
 }
