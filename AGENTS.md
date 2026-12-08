@@ -134,7 +134,8 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - Flash with `dd bs=1M conv=nocreat oflag=direct`; verify read-back SHA-256.
 - CI: `.github/workflows/iso.yml` builds on `v*` tags and attaches the ISO
   (`--clobber`); it checks the two generated Limine entries in
-  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.0** (first
-  Limine image; v1.6.8 was the last GRUB/syslinux one).
+  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.1** (first
+  patch on Limine; v1.6.8 was the last GRUB/syslinux one). It restores real
+  D-Bus activation on installed systems and adds asserting QEMU probes.
   cosmic-comp-traffic is pinned at `epoch-1.12.0` and `build.sh` discovers the
   newest asset.
