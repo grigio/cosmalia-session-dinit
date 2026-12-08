@@ -265,7 +265,11 @@ grep -q 'copytoram=y' "$WORK_DIR/iso/boot/limine/limine.conf" || {
     echo "generated Limine menu lacks the safe copytoram=y entry" >&2
     exit 1
 }
-log "Verified Limine BIOS/UEFI files and both menu entries on the ISO"
+if grep -Eq '(^|/)(grub|syslinux)/' <<<"$boot_files"; then
+    echo "stale GRUB/syslinux files found on the Limine ISO" >&2
+    exit 1
+fi
+log "Verified Limine BIOS/UEFI files, both menu entries, and no GRUB/syslinux files"
 
 # Fail loudly if our initramfs hook is only copied (add_file) instead of
 # registered (add_runscript): in that case run_hook() never runs and both the

@@ -483,7 +483,9 @@ _make_bootmodes() {
         _run_once "_make_bootmode_${bootmode}"
     done
 
-    if [[ "${bootmodes[*]}" != *grub* ]]; then
+    # grubenv/loopback.cfg are for GRUB-only tooling. Limine reads limine.conf
+    # directly, so don't leave a stale GRUB directory on a Limine-only image.
+    if [[ "${bootmodes[*]}" != *grub* && "${bootmodes[*]}" != *limine* ]]; then
         _run_once _make_common_grubenv_and_loopbackcfg
     fi
 }
