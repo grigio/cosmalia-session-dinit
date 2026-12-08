@@ -53,7 +53,7 @@ esac
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 SUDO=(); (( EUID == 0 )) || SUDO=(sudo)
 
-for tool in makepkg repo-add curl; do
+for tool in makepkg repo-add curl limine; do
     command -v "$tool" >/dev/null || { echo "$tool not found (see README.md)" >&2; exit 1; }
 done
 # mkarchiso is vendored in iso/tools so the build needs no Arch repository.
@@ -238,8 +238,34 @@ find "$REPO_DIR" -maxdepth 1 -name '*.pkg.tar.zst' -printf '    %f\n' | sort
 # ---------------------------------------------------------------------------
 # 4. Build the ISO.
 # ---------------------------------------------------------------------------
-log "Running mkarchiso (UEFI: GRUB; work: $WORK_DIR, output: $OUT_DIR)"
+log "Running mkarchiso (Limine BIOS+UEFI; work: $WORK_DIR, output: $OUT_DIR)"
 "${SUDO[@]}" env "PATH=$ISO_DIR/tools:$PATH" "$ISO_DIR/tools/mkarchiso" -v -w "$WORK_DIR" -o "$OUT_DIR" "$PROFILE"
+
+# xorriso writes the El Torito BIOS image, but the stage 1 bootstrap that makes
+# the ISO (and a USB stick flashed from it) boot on legacy firmware has to be
+# patched in afterwards: `limine bios-install <iso>`. mkarchiso cannot do this
+# from the profile because the ISO does not exist yet. See USAGE.md in limine.
+iso="$(find "$OUT_DIR" -maxdepth 1 -name '*.iso' -print -quit)"
+[[ -n "$iso" ]] || { echo "mkarchiso produced no ISO in $OUT_DIR" >&2; exit 1; }
+log "Installing Limine BIOS stage 1 into $(basename "$iso")"
+"${SUDO[@]}" limine bios-install "$iso"
+
+# Fail early if the bootloader files or menu did not make it onto the image.
+# Both entries must be present, including the copytoram=y fallback.
+boot_files="$(bsdtar -tf "$iso" 2>/dev/null || true)"
+for required in boot/limine/limine.conf boot/limine/limine-bios.sys \
+                boot/limine/limine-bios-cd.bin boot/limine/limine-uefi-cd.bin \
+                EFI/BOOT/BOOTX64.EFI; do
+    grep -qx "$required" <<<"$boot_files" || {
+        echo "ISO is missing $required (Limine boot setup failed)" >&2
+        exit 1
+    }
+done
+grep -q 'copytoram=y' "$WORK_DIR/iso/boot/limine/limine.conf" || {
+    echo "generated Limine menu lacks the safe copytoram=y entry" >&2
+    exit 1
+}
+log "Verified Limine BIOS/UEFI files and both menu entries on the ISO"
 
 # Fail loudly if our initramfs hook is only copied (add_file) instead of
 # registered (add_runscript): in that case run_hook() never runs and both the

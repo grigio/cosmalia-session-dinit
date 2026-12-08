@@ -4,8 +4,9 @@
 # Artix' Calamares ships the upstream bootloader module which only supports
 # GRUB/systemd-boot/refind, and Limine 12 removed the `limine-install` helper
 # that older modules called. This script does both jobs explicitly:
-#   * deploy the Limine UEFI binary to the ESP fallback path,
-#   * copy kernel + initramfs to the ESP root (Limine's boot():// URI),
+#   * deploy the Limine UEFI binary to the ESP fallback path and stage 2 to
+#     the ESP (needed for BIOS boots too),
+#   * copy kernel + initramfs to the ESP root (Limine's boot():/ URI),
 #   * write the Cosmalia menu entries from the generated /etc/fstab,
 #   * register an NVRAM entry when running on UEFI (best effort),
 #   * install the BIOS stage when running on legacy firmware.
@@ -47,17 +48,25 @@ remember_last_entry: yes
 EOF
 chmod 0644 "$esp/limine.conf"
 
+efi_src="$(limine --print-datadir 2>/dev/null || printf /usr/share/limine)"
+[[ -f "$efi_src/BOOTX64.EFI" ]] || efi_src=/usr/share/limine
+[[ -f "$efi_src/BOOTX64.EFI" ]] || { say "BOOTX64.EFI not found"; exit 1; }
+
+# Stage 2 has to be on a partition Limine can read. The ESP works for both
+# firmware types and keeps it beside limine.conf (boot():/limine-bios.sys).
+if [[ -f "$efi_src/limine-bios.sys" ]]; then
+    cp -f "$efi_src/limine-bios.sys" "$esp/limine-bios.sys"
+fi
+
+src="$(findmnt -n -o SOURCE "$esp" 2>/dev/null || true)"
+disk="$(lsblk -n -o PKNAME "$src" 2>/dev/null || true)"
+
 # --- UEFI: fallback \EFI\BOOT\BOOTX64.EFI -----------------------------------
 if [[ -d /sys/firmware/efi ]]; then
-   efi_src="$(limine --print-datadir 2>/dev/null || printf /usr/share/limine)"
-    [[ -f "$efi_src/BOOTX64.EFI" ]] || efi_src=/usr/share/limine
-    [[ -f "$efi_src/BOOTX64.EFI" ]] || { say "BOOTX64.EFI not found"; exit 1; }
     mkdir -p "$esp/EFI/BOOT"
     cp -f "$efi_src/BOOTX64.EFI" "$esp/EFI/BOOT/BOOTX64.EFI"
 
     if command -v efibootmgr >/dev/null 2>&1; then
-        src="$(findmnt -n -o SOURCE "$esp" 2>/dev/null || true)"
-        disk="$(lsblk -n -o PKNAME "$src" 2>/dev/null || true)"
         part="$(grep -oE '[0-9]+$' <<<"$src" || true)"
         if [[ -n "$disk" && -n "$part" ]]; then
             efibootmgr -c -d "/dev/$disk" -p "$part" -L Cosmalia \
@@ -66,11 +75,23 @@ if [[ -d /sys/firmware/efi ]]; then
     fi
 else
     # --- BIOS: Limine's standalone stage ------------------------------------
-    src="$(findmnt -n -o SOURCE / 2>/dev/null || true)"
-    disk="$(lsblk -n -o PKNAME "$src" 2>/dev/null || true)"
+    # On GPT disks stage 2 needs a BIOS boot partition; pass its 1-based
+    # number as the second argument (see limine's USAGE.md). MBR disks need
+    # no second argument.
+    part=""
+    if [[ -n "$disk" ]] && command -v lsblk >/dev/null 2>&1; then
+        bios_part="$(lsblk -n -o NAME,PARTTYPE "/dev/$disk" 2>/dev/null |
+            awk '$2 == "21686148-6449-6E6F-744E-656564454649" { print $1; exit }')"
+        part="${bios_part##*[a-z]}"
+    fi
     if [[ -n "$disk" ]]; then
-        limine bios-install "/dev/$disk" >/dev/null 2>&1 || \
-            say "limine bios-install failed (non-fatal)"
+        if [[ -n "$part" ]]; then
+            limine bios-install "/dev/$disk" "$part" >/dev/null 2>&1 ||
+                say "limine bios-install failed (non-fatal)"
+        else
+            limine bios-install "/dev/$disk" >/dev/null 2>&1 ||
+                say "limine bios-install failed: no BIOS boot partition on GPT disk (non-fatal)"
+        fi
     fi
 fi
 

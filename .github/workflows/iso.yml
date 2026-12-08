@@ -39,7 +39,7 @@ jobs:
           EOF
           sed -i 's|^SigLevel.*|SigLevel = Optional TrustAll|' /etc/pacman.conf
           pacman -Syu --noconfirm --needed --disable-download-timeout \
-            git github-cli sudo curl mkinitcpio squashfs-tools grub syslinux \
+            git github-cli sudo curl mkinitcpio squashfs-tools limine \
             dosfstools mtools libisoburn shellcheck artools-base
 
       - name: Checkout (with tags for pkgver/pkgrel)
@@ -75,10 +75,16 @@ jobs:
         run: |
           set -euo pipefail
           W=/tmp/cosmalia-iso-work
-          # Two GRUB entries, both booting dinit.
-          [ "$(grep -c '^menuentry' "$W/grub/grub.cfg")" = 2 ]
-          grep -q 'menuentry "Cosmalia Live (Artix dinit)"' "$W/grub/grub.cfg"
-          grep -q 'copytoram=y' "$W/grub/grub.cfg"
+          # Two Limine entries, both booting dinit (normal + copytoram=y).
+          L="$W/iso/boot/limine/limine.conf"
+          [ "$(grep -c '^/Cosmalia' "$L")" = 2 ]
+          grep -q '^/Cosmalia Live (Artix dinit)$' "$L"
+          grep -q 'copytoram=y' "$L"
+          grep -q 'protocol: linux' "$L"
+          # The BIOS stage is patched into the finished ISO by build.sh.
+          grep -q 'limine bios-install' "$GITHUB_WORKSPACE/iso/build.sh"
+          # No legacy GRUB/syslinux files should be present on the image.
+          ! bsdtar -tf /tmp/cosmalia-iso-out/*.iso | grep -E '(^|/)(grub|syslinux)/'
           # Pure Artix image: no Arch repos or packages.
           P="$W/iso/cosmalia/pkglist.x86_64.txt"
           ! grep -qiE 'archlinux|extra/' "$P"
@@ -89,7 +95,7 @@ jobs:
           # build, never from the repo's cosmic-comp package.
           grep -q '^cosmic-comp-traffic ' "$P"
           ! grep -q '^cosmic-comp ' "$P"
-          echo 'ISO verification passed: Artix-only packages, 2 GRUB entries'
+          echo 'ISO verification passed: Artix-only packages, 2 Limine entries'
 
       - name: Attach ISO to release
         env:

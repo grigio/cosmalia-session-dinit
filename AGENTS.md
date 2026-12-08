@@ -109,9 +109,23 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - Boot chain: initramfs → `switch_root /sbin/init` (→ `dinit-init`) → dinit →
   greetd + tuigreet on vt1 → autologin `liveuser` → `/usr/bin/cosmalia-session`
   → user dinit `cosmalia-session.target`.
-- GRUB/syslinux have **two** entries: normal, and safe `copytoram=y`. Neither
-  registers `console=ttyS0` — on bare metal that can hang right after
-  `squashfs: version 4.0`. The serial getty still runs, so QEMU tests work.
+- **Limine is the only bootloader**, on the live ISO (BIOS + UEFI) and on the
+  installed system. Upstream archiso has no Limine boot mode, so `iso/tools/mkarchiso`
+  implements `bios.limine` / `uefi.limine` and `iso/profile/limine/limine.conf`
+  is rendered into `boot/limine/limine.conf` (kernel/initramfs via `boot():/...`).
+  The host needs the `limine` package; `build.sh` runs `limine bios-install <iso>`
+  on the finished image — without that the BIOS/USB boot has no stage 1.
+  The profile ships no GRUB/syslinux configs or packages (the vendored
+  mkarchiso retains its generic upstream boot-mode code).
+- Limine's menu has **two** entries: normal, and safe `copytoram=y`. Neither
+  kernel cmdline registers `console=ttyS0` — on bare metal that can hang right
+  after `squashfs: version 4.0`. The serial getty still runs, so QEMU tests work.
+  `graphics: no` keeps the bootloader handoff in text mode.
+- Installed system: Calamares runs `cosmalia-limine-install` inside the chroot;
+  it deploys `BOOTX64.EFI` to the ESP fallback path, copies `limine-bios.sys`,
+  kernel and initramfs to the ESP, writes `limine.conf` with `root=UUID=…`,
+  tries `efibootmgr`, and runs `limine bios-install`. A GPT disk needs a BIOS
+  boot partition for legacy boot (the script detects it); UEFI works without.
 - `cosmalia_bootlog` prints `cosmalia:` stage markers to the console and
   `BOOTLOG.TXT` on `ARCHISO_EFI`. `root ready: switch_root -> /sbin/init (dinit)`
   means dinit is next.
@@ -119,5 +133,8 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
   the Noctalia dock pin must be `chromium`.
 - Flash with `dd bs=1M conv=nocreat oflag=direct`; verify read-back SHA-256.
 - CI: `.github/workflows/iso.yml` builds on `v*` tags and attaches the ISO
-  (`--clobber`). Current good release: **v1.6.8** (pins cosmic-comp-traffic
-  `epoch-1.12.0` in the ISO; `build.sh` discovers the newest asset).
+  (`--clobber`); it checks the two generated Limine entries in
+  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.0** (first
+  Limine image; v1.6.8 was the last GRUB/syslinux one).
+  cosmic-comp-traffic is pinned at `epoch-1.12.0` and `build.sh` discovers the
+  newest asset.

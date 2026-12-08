@@ -66,10 +66,10 @@ Nothing edits `/etc/greetd` unless you pass `--default` or run `sudo cosmalia-se
 
 ## Live ISO
 
-A ready-to-boot Artix/dinit live image is attached to every `v*` release (current: **v1.6.8**). It boots dinit → greetd/tuigreet → `cosmalia-session-dinit` using only Artix packages. GRUB/syslinux offer a normal entry and a safe `copytoram=y` fallback for slow USB sticks; neither registers a serial console (avoids bare-metal hangs).
+A ready-to-boot Artix/dinit live image is attached to every `v*` release (current: **v1.7.0**). It boots dinit → greetd/tuigreet → `cosmalia-session-dinit` using only Artix packages. Limine (BIOS + UEFI) offers a normal entry and a safe `copytoram=y` fallback for slow USB sticks; the kernel cmdline registers no serial console (avoids bare-metal hangs). The offline installer deploys Limine on the installed system too.
 
 ```sh
-gh release download v1.6.8 -R grigio/cosmalia-session-dinit -p '*.iso' -D /tmp/cosmalia-iso
+gh release download v1.7.0 -R grigio/cosmalia-session-dinit -p '*.iso' -D /tmp/cosmalia-iso
 # Replace /dev/sda with your stick; check with lsblk first.
 sudo dd if=/tmp/cosmalia-iso/cosmalia-artix-dinit-*.iso of=/dev/sda \
      bs=1M status=progress conv=nocreat oflag=direct

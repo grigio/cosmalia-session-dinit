@@ -106,7 +106,7 @@ log="$XDG_RUNTIME_DIR/cosmalia-session.log"
 say() { echo "cosmalia: $*" >>"$log"; }
 
 # Escape hatch for real-hardware debugging: boot with "cosmalia.shell=1" on
-# the kernel command line (the ISO ships a GRUB/syslinux entry for it) and
+# the kernel command line (add it to a Limine entry in the ISO menu) and
 # this session drops to a text shell instead of starting the compositor.
 # The runtime log then stays readable even when a GPU produces no output.
 case " $(cat /proc/cmdline 2>/dev/null) " in

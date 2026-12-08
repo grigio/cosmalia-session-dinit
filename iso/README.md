@@ -22,7 +22,7 @@ which is based on CachyOS + systemd + gtkgreet.
 - Artix `system` / `world` / `galaxy` repos only, plus local `[cosmalia]`. No
   Arch repositories or packages; `mkarchiso` is vendored in `iso/tools/`.
 - Mainline Artix `linux` kernel, vendored Artix live initramfs hooks, Intel/AMD
-  microcode, **GRUB (UEFI)** + syslinux (BIOS).
+  microcode, **Limine for both UEFI and BIOS** (normal + `copytoram=y` entries).
 - `dinit`, `userspawn-dinit` (per-user dinit manager), `elogind-dinit`,
   `dbus-dinit` + `dbus-dinit-user`, `greetd` + `greetd-dinit` + `greetd-tuigreet`.
 - `cosmalia-session-dinit` built from this checkout and `cosmic-comp-traffic`
@@ -62,8 +62,11 @@ which is based on CachyOS + systemd + gtkgreet.
 
 ## Build
 
-Host packages: `archiso`, `mkinitcpio`, `squashfs-tools`, `grub`, `syslinux`,
-`dosfstools`, `mtools`, `libisoburn`, `base-devel` (`makepkg`, `repo-add`).
+Host packages: `mkinitcpio`, `squashfs-tools`, `limine`, `dosfstools`, `mtools`,
+`libisoburn`, `base-devel` (`makepkg`, `repo-add`). `mkarchiso` is vendored, so
+neither the `archiso` nor the `grub`/`syslinux` packages are needed. `limine`
+supplies the BIOS/UEFI El Torito images for the ISO and the `limine bios-install`
+command that build.sh runs on the finished image.
 
 ```sh
 cd ~/Code/cosmalia-session-dinit/iso
@@ -114,6 +117,31 @@ compositor has no direct `libsystemd` need — its `libseat` is linked against
 `libelogind` on Artix. The pinned release does not declare `systemd-libs`, so
 this is currently a no-op. `COSMIC_COMP_TAG` overrides the release tag.
 
+## Bootloader: Limine everywhere
+
+**Live ISO.** The vendored `mkarchiso` adds two boot modes, `bios.limine` and
+`uefi.limine`, because upstream archiso only knows GRUB, syslinux and
+systemd-boot. `profile/limine/limine.conf` is rendered into
+`boot/limine/limine.conf` on the ISO with `%INSTALL_DIR%`, `%ARCH%` and
+`%ARCHISO_LABEL%` substituted. The kernel and initramfs are read from the ISO
+9660 volume with `boot():/...` paths, so the same menu works whether the
+firmware launched `BOOTX64.EFI` from the El Torito EFI partition or the BIOS
+stage from `limine-bios-cd.bin`. `build.sh` finishes the BIOS image with
+`limine bios-install <iso>` (stage 1 in the ISO system area) and verifies that
+both menu entries and all Limine files are present. No GRUB or syslinux files
+are shipped any more.
+
+**Installed system.** Calamares has no upstream Limine module (and Limine 12
+dropped `limine-install`), so `shellprocess@limine` runs
+`cosmalia-limine-install` inside the target chroot. It copies `BOOTX64.EFI` to
+`\EFI\BOOT\BOOTX64.EFI`, `limine-bios.sys` and the kernel/initramfs to the ESP,
+writes `limine.conf` with `root=UUID=…` from the generated fstab, registers an
+NVRAM entry with `efibootmgr` (best effort), and runs `limine bios-install` for
+legacy boots. On a GPT disk a BIOS boot partition (type
+`21686148-6449-6E6F-744E-656564454649`) must exist: the script detects it and
+passes its number to `limine bios-install`; without one, the UEFI install still
+works but the BIOS install is skipped with a warning.
+
 ## Test in QEMU
 
 ```sh
@@ -123,9 +151,11 @@ this is currently a no-op. `COSMIC_COMP_TAG` overrides the release tag.
 Boots with KVM, OVMF (UEFI), QXL graphics and a serial console. `qemu-probe.py`
 logs in on `ttyS0`, runs dinit/pacman/network checks inside the guest, captures
 desktop / tuigreet / re-login screenshots, and writes `test-results/report.txt`.
-Both `test.sh` and `run.sh` find the newest ISO in the project's `iso/out/`
-(or their own `out/` from older builds). For an interactive window with host
-internet via a TAP + dnsmasq + nftables masquerade, use `./run.sh`.
+`./test-bios.sh` does the same with **SeaBIOS instead of OVMF** to check the
+Limine BIOS stage; its evidence goes to `test-results/bios/`. Both tests find
+the newest ISO in the project's `iso/out/` (or their own `out/` from older
+builds). For an interactive window with host internet via a TAP + dnsmasq +
+nftables masquerade, use `./run.sh`.
 
 ## Install to disk (Calamares + Limine)
 
@@ -157,9 +187,10 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
     session dbus, pipewire, pipewire-pulse, wireplumber, audio and
     `cosmic-settings-daemon` all fail.
   - `cosmalia-limine-install` copies `BOOTX64.EFI` to the ESP fallback path,
-    copies kernel + initramfs to the ESP root, and writes `limine.conf` with
-    `root=UUID=…` from the generated fstab. BIOS installs call
-    `limine bios-install`; UEFI installs also try `efibootmgr`.
+    `limine-bios.sys` plus kernel + initramfs to the ESP root, and writes
+    `limine.conf` with `root=UUID=…` from the generated fstab. BIOS installs
+    call `limine bios-install` (using a BIOS boot partition on GPT disks);
+    UEFI installs also try `efibootmgr`.
 - No Boost ABI shim is needed: the Artix `calamares` package matches the
   `boost-libs` in the same repository.
 
@@ -208,9 +239,9 @@ greetd and Noctalia are all running. Fixes shipped in this image:
   installed explicitly; on QEMU only Mesa's software rasteriser was needed.
 - A udev rule gives the `video` group access to `/dev/dri/*` as a fallback for
   the brief window before elogind registers an active seat.
-- GRUB uses `gfxpayload=text` (and the kernel keeps `console=tty0`),
-  matching the working CachyOS/systemd ISO — on real
-  hardware a graphical handoff left the VT console blank. The custom initramfs
+- The Limine menu forces text mode (`graphics: no`) and the kernel keeps
+  `console=tty0`, matching the working CachyOS/systemd ISO — on real hardware
+  a graphical handoff left the VT console blank. The custom initramfs
   hook `cosmalia_bootlog` records each boot stage in `BOOTLOG.TXT` on the USB's
   `ARCHISO_EFI` FAT partition; the launcher copies its log there as
   `SESSIONLOG.TXT` when Noctalia starts or DRM fails.
@@ -233,7 +264,7 @@ stalling on a USB read. Boot the **copy squashfs to RAM** entry: it sets
 from RAM. If it stops at the `overlay:` marker instead, the overlayfs options
 in the hook are the place to look. Either way the log now says which one.
 
-The menu has two entries (both boot dinit and cosmalia-session-dinit):
+The Limine menu has two entries (both boot dinit and cosmalia-session-dinit):
 
 1. **Cosmalia Live (Artix dinit)** — normal boot: `copytoram=n`,
    `console=tty0` only. A registered serial console can hang bare-metal boots
@@ -279,7 +310,8 @@ polling loops if either tool is missing.
 ```
 cosmalia-session-dinit/iso/   # in the git checkout; also mirrored in /tmp
 ├── build.sh          # builds the local package + the ISO
-├── test.sh           # headless QEMU verification (evidence in test-results/)
+├── test.sh           # headless QEMU (OVMF/UEFI) verification
+├── test-bios.sh      # headless QEMU (SeaBIOS) verification of Limine BIOS
 ├── test-installer-full.sh  # full installer + installed-disk test
 ├── test-installer.sh / test-installed.sh
 ├── run-installer-vm.sh / run-installed-vm.sh
@@ -293,9 +325,7 @@ cosmalia-session-dinit/iso/   # in the git checkout; also mirrored in /tmp
 │   ├── packages.x86_64
 │   ├── pacman.conf                # template; @REPO_DIR@ substituted by build.sh
 │   ├── mirrorlist-artix
-│   ├── tools/mkarchiso            # vendored build tool (no Arch repo needed)
-│   ├── grub/grub.cfg              # UEFI menu (mkarchiso substitutes tokens)
-
-│   ├── syslinux/*.cfg             # BIOS menu
+│   ├── tools/mkarchiso            # vendored build tool, with bios/uefi.limine
+│   ├── limine/limine.conf         # BIOS+UEFI menu (mkarchiso substitutes tokens)
 │   └── airootfs/                  # copied into the image before pacstrap
 ```

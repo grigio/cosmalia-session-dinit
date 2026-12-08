@@ -518,6 +518,55 @@ _make_boot_on_iso9660() {
     _msg_info "Done!"
 }
 
+# Prepare the shared Limine files. Both boot modes need the same menu and
+# stage files; unlike GRUB, Limine has no standalone binary to generate, and
+# upstream archiso has no bootmode for it, so this profile ships its own.
+# The config lives only on the ISO 9660 volume, so boot():/... in it always
+# resolves to the ISO (even when the firmware launched BOOTX64.EFI from the
+# El Torito EFI partition).
+limine_datadir=""
+_make_common_bootmode_limine_cfg() {
+    local _f
+
+    for limine_datadir in "${pacstrap_dir}/usr/share/limine" "/usr/share/limine"; do
+        [[ -d "${limine_datadir}" ]] && break
+    done
+    if [[ ! -d "${limine_datadir}" ]]; then
+        _msg_error "Limine data directory not found (install the 'limine' package)!" 1
+    fi
+
+    install -d -m 0755 -- "${isofs_dir}/boot/limine"
+    sed "s|%ARCHISO_LABEL%|${iso_label}|g;
+         s|%INSTALL_DIR%|${install_dir}|g;
+         s|%ARCH%|${arch}|g;
+         s|%KERNEL_PARAMS%|${kernel_params}|g" \
+        "${profile}/limine/limine.conf" >"${isofs_dir}/boot/limine/limine.conf"
+
+    # Stage 2, the BIOS El Torito image and the UEFI El Torito image are
+    # installed by the Limine package. Our xorrisofs options refer to these
+    # exact paths; build.sh runs `limine bios-install` on the finished ISO.
+    for _f in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin; do
+        if [[ ! -f "${limine_datadir}/${_f}" ]]; then
+            _msg_error "Limine file '${_f}' not found in ${limine_datadir}!" 1
+        fi
+        install -m 0644 -- "${limine_datadir}/${_f}" "${isofs_dir}/boot/limine/${_f}"
+    done
+    for _f in "BOOT${uefi_arch[$arch]^^}.EFI" BOOTIA32.EFI; do
+        if [[ -f "${limine_datadir}/${_f}" ]]; then
+            install -d -m 0755 -- "${isofs_dir}/EFI/BOOT"
+            install -m 0644 -- "${limine_datadir}/${_f}" "${isofs_dir}/EFI/BOOT/${_f}"
+        fi
+    done
+}
+
+# Prepare Limine for BIOS El Torito booting. The MBR bootstrap code is written
+# by `limine bios-install <iso>` in build.sh after xorriso has made the image.
+_make_bootmode_bios.limine() {
+    _msg_info "Setting up Limine for BIOS booting..."
+    _run_once _make_common_bootmode_limine_cfg
+    _msg_info "Done! Limine set up for BIOS booting successfully."
+}
+
 # Prepare syslinux for booting from MBR (isohybrid) and El-Torito booting
 _make_bootmode_bios.syslinux() {
     _msg_info "Setting up SYSLINUX for BIOS booting..."
@@ -841,6 +890,31 @@ _make_bootmode_uefi.grub() {
 
     _msg_info "Done! GRUB set up for UEFI booting successfully."
 }
+
+# Prepare Limine for UEFI booting. The firmware loads BOOTX64.EFI from the
+# El Torito EFI partition (efiboot.img); the menu and kernel/initramfs are read
+# from the ISO 9660 volume via boot():/... paths in limine.conf.
+_make_bootmode_uefi.limine() {
+    local _f
+
+    _msg_info "Setting up Limine for UEFI booting..."
+    _run_once _make_common_bootmode_limine_cfg
+
+    install -d -m 0755 -- "${isofs_dir}/EFI/BOOT"
+    for _f in "BOOT${uefi_arch[$arch]^^}.EFI" BOOTIA32.EFI; do
+        if [[ -f "${limine_datadir}/${_f}" ]]; then
+            install -m 0644 -- "${limine_datadir}/${_f}" "${isofs_dir}/EFI/BOOT/${_f}"
+        fi
+    done
+
+    # The archiso live hook writes BOOTLOG.TXT to this FAT volume, so it has
+    # to be present (and labelled ARCHISO_EFI) exactly as with GRUB.
+    efiboot_files=("${isofs_dir}/EFI")
+    _make_efibootimg
+    mcopy -s -i "${efibootimg}" "${efiboot_files[@]}" '::/'
+
+    _msg_info "Done! Limine set up for UEFI booting successfully."
+}
 # Deprecated boot modes
 _make_bootmode_uefi-ia32.grub.esp() {
     return 1
@@ -987,6 +1061,25 @@ _validate_common_requirements_bootmode_bios() {
     fi
 }
 
+_validate_requirements_bootmode_bios.limine() {
+    _validate_common_requirements_bootmode_bios || return 0
+
+    # shellcheck disable=SC2076
+    if [[ ! " ${pkg_list[*]} " =~ ' limine ' ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': The 'limine' package is missing from the package list!" 0
+    fi
+    if [[ ! -f "${profile}/limine/limine.conf" ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': File '${profile}/limine/limine.conf' not found!" 0
+    fi
+    # build.sh finalises the BIOS bootstrap with `limine bios-install <iso>`.
+    if ! command -v limine &>/dev/null; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': limine is not available on this host. Install 'limine'!" 0
+    fi
+}
+
 _validate_requirements_bootmode_bios.syslinux() {
     _validate_common_requirements_bootmode_bios || return 0
 
@@ -1116,6 +1209,29 @@ _validate_requirements_bootmode_uefi-ia32.systemd-boot.esp() {
 _validate_requirements_bootmode_uefi-ia32.systemd-boot.eltorito() {
     # uefi-ia32.systemd-boot.eltorito has the exact same requirements as uefi-x64.systemd-boot.esp
     _validate_requirements_bootmode_uefi-x64.systemd-boot.esp
+}
+
+_validate_requirements_bootmode_uefi.limine() {
+    _validate_common_requirements_bootmode_uefi
+
+    # shellcheck disable=SC2076
+    if [[ " ${bootmodes[*]} " =~ ' uefi.grub ' || " ${bootmodes[*]} " =~ ' uefi.systemd-boot ' ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': cannot be used with GRUB or systemd-boot boot modes!" 0
+    fi
+    # shellcheck disable=SC2076
+    if [[ ! " ${pkg_list[*]} " =~ ' limine ' ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': The 'limine' package is missing from the package list!" 0
+    fi
+    if [[ ! -f "${profile}/limine/limine.conf" ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': File '${profile}/limine/limine.conf' not found!" 0
+    fi
+    if [[ ! -d /usr/share/limine ]]; then
+        (( validation_error=validation_error+1 ))
+        _msg_error "Validating '${bootmode}': /usr/share/limine not found. Install 'limine' on the host!" 0
+    fi
 }
 
 _validate_requirements_bootmode_uefi.grub() {
@@ -1496,6 +1612,18 @@ _add_xorrisofs_options_bios.syslinux() {
     )
 }
 
+# Limine BIOS El Torito image. The stage 1 bootstrap is written into the ISO
+# system area by `limine bios-install` in build.sh (after xorriso), which also
+# makes the image bootable when flashed to a USB stick.
+_add_xorrisofs_options_bios.limine() {
+    xorrisofs_options+=(
+        '-eltorito-boot' 'boot/limine/limine-bios-cd.bin'
+        '-eltorito-catalog' 'boot/limine/boot.cat'
+        '-no-emul-boot' '-boot-load-size' '4' '-boot-info-table'
+        '-partition_offset' '16'
+    )
+}
+
 # UEFI boot loader in an attached EFI system partition and El Torito
 _add_common_xorrisofs_options_uefi() {
     # Move the first partition away from the start of the ISO, otherwise the GPT will not be valid and ISO 9660
@@ -1506,7 +1634,7 @@ _add_common_xorrisofs_options_uefi() {
     xorrisofs_options+=('-append_partition' '2' 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B' "${efibootimg}")
     # Ensure GPT is used as some systems do not support UEFI booting without it
     # shellcheck disable=SC2076
-    if [[ ! " ${bootmodes[*]} " =~ ' bios.syslinux ' ]]; then
+    if [[ ! " ${bootmodes[*]} " =~ ' bios.syslinux ' && ! " ${bootmodes[*]} " =~ ' bios.limine ' ]]; then
         # Use valid GPT if BIOS booting support will not be required
         xorrisofs_options+=('-appended_part_as_gpt')
     else
@@ -1538,6 +1666,11 @@ _add_xorrisofs_options_uefi.systemd-boot() {
 
 # GRUB in an attached EFI system partition and El Torito
 _add_xorrisofs_options_uefi.grub() {
+    _add_common_xorrisofs_options_uefi
+}
+
+# Limine in an attached EFI system partition and El Torito
+_add_xorrisofs_options_uefi.limine() {
     _add_common_xorrisofs_options_uefi
 }
 

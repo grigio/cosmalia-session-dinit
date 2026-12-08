@@ -9,7 +9,6 @@ amd-ucode
 mkinitcpio
 # The live initcpio hooks are vendored from Artix artools, no Arch packages.
 artix-keyring
-syslinux
 
 # --- dinit userspace (Artix [system] / [world]) ----------------------------
 dinit

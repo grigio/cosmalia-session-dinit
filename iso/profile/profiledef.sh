@@ -8,8 +8,10 @@ iso_publisher="Cosmalia <https://github.com/grigio/cosmalia-session-dinit>"
 iso_application="Cosmalia Live (Artix Linux / dinit)"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
 install_dir="cosmalia"
-# Artix's official live ISOs use GRUB (UEFI) + syslinux (BIOS).
-bootmodes=('bios.syslinux' 'uefi.grub')
+# Cosmalia uses Limine for both BIOS and UEFI (vendored mkarchiso boot modes;
+# upstream archiso has no Limine support). Both entries are defined in
+# limine/limine.conf; build.sh runs `limine bios-install` on the final ISO.
+bootmodes=('bios.limine' 'uefi.limine')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
