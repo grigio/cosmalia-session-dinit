@@ -4,7 +4,7 @@
 
 ![Cosmalia Desktop](./cosmalia-session-dinit.png)
 
-<video src="https://github.com/user-attachments/assets/f2272d54-2a70-4641-93fa-72e990cb126e" controls></video>
+![Cosmalia demo](./cosmalia-htop.gif)
 
 **Cosmalia** is a lightweight Linux session and distribution based on [Artix Linux](https://artixlinux.org/) with the [dinit](https://github.com/davmac314/dinit) init system. It combines the [cosmic-comp-traffic](https://github.com/grigio/cosmic-comp-traffic) Wayland compositor with the [Noctalia](https://github.com/noctalia-dev/noctalia) shell and stays under 1 GB of RAM.
 
