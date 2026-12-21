@@ -111,8 +111,15 @@ if [[ -n "$COMP_ASSET" ]]; then
     [[ -f "$COMP_ASSET" ]] || { echo "COSMIC_COMP_PKG does not exist: $COMP_ASSET" >&2; exit 1; }
 else
     log "Finding newest cosmic-comp-traffic asset in $COMP_TAG"
+    # Unauthenticated GitHub API requests are rate-limited (HTTP 403 on shared
+    # CI runners), so pass a token when one is available.
+    api_auth=(-H "User-Agent: cosmalia-build")
+    gh_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+    if [[ -n "$gh_token" ]]; then
+        api_auth+=(-H "Authorization: Bearer $gh_token")
+    fi
     asset_name=$(
-        curl -fsSL --max-time 60 \
+        curl -fsSL --max-time 60 "${api_auth[@]}" \
             "https://api.github.com/repos/grigio/cosmic-comp-traffic/releases/tags/$COMP_TAG" |
             grep -o '"name": *"cosmic-comp-traffic-[^"]*\.pkg\.tar\.zst"' |
             sed -E 's/.*"name": *"([^"]+)"/\1/' | sort -V | tail -n 1
