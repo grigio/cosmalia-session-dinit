@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Verify the system installed by Calamares boots from disk with dinit.
 
-QGA is preferred, but the installed system deliberately disables qemu-ga.  In
-that case the checks run through the serial console (serial-getty-ttyS0 is
-enabled).  The screenshot and the report are always written.
+QGA is preferred, but the installed system deliberately removes qemu-guest-agent
+(live-only).  In that case the checks run through the serial console
+(serial-getty-ttyS0 is enabled).  The screenshot and the report are always written.
 """
 import os
 import sys
@@ -178,6 +178,15 @@ def main():
                       "noctalia", "greetd", "limine", "calamares",
                       "cosmic-files", "zramen", "zramen-dinit",
                       "xdg-user-dirs")),
+            ("qemu-guest-agent removed",
+             "pacman -Qq qemu-guest-agent qemu-guest-agent-dinit "
+             "2>/dev/null || true; "
+             "for f in /usr/bin/qemu-ga /etc/dinit.d/qemu-ga "
+             "/etc/dinit.d/boot.d/qemu-ga; do "
+             "test -e \"$f\" && echo \"LEFTOVER $f\"; done; "
+             "echo QGA_CHECK_DONE",
+             lambda out: "qemu-guest-agent" not in out
+             and "LEFTOVER" not in out and "QGA_CHECK_DONE" in out),
         ]
         for label, command, expect in checks_list:
             checks.command(label, run, command, expect=expect)

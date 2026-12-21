@@ -188,8 +188,9 @@ SED
 
     # Fixed-string verification: a CUSTOM_SESSION containing regex or sed
     # metacharacters must not turn this into a false failure (or success).
-    if ! grep -F -- "-c $cmd" "$conf" |
-         grep -qE '^[[:space:]]*command[[:space:]]*='; then
+    if ! NEEDLE="-c $cmd" awk 'index($0, ENVIRON["NEEDLE"]) &&
+            /^[[:space:]]*command[[:space:]]*=/ { found = 1 }
+            END { exit !found }' "$conf"; then
         echo "could not rewrite the -c argument in $conf; edit it by hand." >&2
         exit 1
     fi

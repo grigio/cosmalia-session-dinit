@@ -40,7 +40,8 @@ jobs:
           sed -i 's|^SigLevel.*|SigLevel = Optional TrustAll|' /etc/pacman.conf
           pacman -Syu --noconfirm --needed --disable-download-timeout \
             git github-cli sudo curl mkinitcpio squashfs-tools limine \
-            dosfstools mtools libisoburn shellcheck artools-base
+            dosfstools mtools libisoburn shellcheck artools-base \
+            meson ninja hwdata
 
       - name: Checkout (with tags for pkgver/pkgrel)
         uses: actions/checkout@v6

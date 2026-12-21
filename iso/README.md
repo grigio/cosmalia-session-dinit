@@ -124,6 +124,15 @@ compositor has no direct `libsystemd` need — its `libseat` is linked against
 `libelogind` on Artix. The pinned release does not declare `systemd-libs`, so
 this is currently a no-op.
 
+The pinned compositor build links against `libdisplay-info.so.4`
+(libdisplay-info 0.4.0), while Artix's repositories still ship the 0.3.0
+soname. `build.sh` therefore builds the official 0.4.0 release from
+`libdisplay-info/PKGBUILD` (needs `meson`, `ninja` and `hwdata`) into the
+local `[cosmalia]` repository. Without it `cosmic-comp` exits immediately
+with "libdisplay-info.so.4: cannot open shared object file", the autologin
+session ends, and greetd falls back to the tuigreet login prompt. When Artix
+ships 0.4.0 or newer, pacman prefers the official package automatically.
+
 ## Bootloader: Limine everywhere
 
 **Live ISO.** The vendored `mkarchiso` adds two boot modes, `bios.limine` and
@@ -184,8 +193,8 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
     module is omitted because it calls `systemd-machine-id-setup`), builds a
     normal initramfs for `/boot/vmlinuz-linux`, enables dinit services
     (`dbus`, `logind`, `NetworkManager`, `greetd`, serial getty, `chronyd`,
-    `zramen`) and removes the live-only `qemu-ga` symlink copied with the
-    squashfs,
+    `zramen`) and removes the live-only `qemu-guest-agent` packages plus the
+    `qemu-ga` symlink copied with the squashfs,
     deletes `liveuser`, removes any empty `~/.config/dinit.d/boot` left by
     Calamares' skel copy, and rewrites greetd autologin for the new user.
   - The image also ships a real `~/.config/dinit.d/boot` in skel and a patched
@@ -210,8 +219,8 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
 `test-installer.sh` is only the first stage: it stops its VM when it exits, so
 `installer-drive.py` needs a VM kept alive by `run-installer-vm.sh` (which is
 what the full script does). `./test-installed.sh` can boot the resulting disk
-on its own. The installed image intentionally disables qemu-ga, so
-`installed-probe.py` falls back to the serial console. It logs in as `root`
+on its own. The installed image intentionally removes qemu-guest-agent (it is
+live-only), so `installed-probe.py` falls back to the serial console. It logs in as `root`
 with the password set by `installer-drive.py` (or as that account if QGA is
 unavailable and the user is known), then discovers the installed non-system
 user dynamically and runs the same checks; QGA is used when available. All

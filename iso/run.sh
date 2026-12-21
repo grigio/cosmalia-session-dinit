@@ -9,6 +9,10 @@ set -euo pipefail
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common.sh
 . "$ISO_DIR/common.sh"
+
+# Guest RAM in MiB. Override with QEMU_MEM or the first positional argument
+# (e.g. `QEMU_MEM=2048 ./run.sh` or `./run.sh 2048`).
+MEM="${1:-${QEMU_MEM:-4096}}"
 RESULT="${RUN_RESULT_DIR:-$ISO_DIR/run}"
 ISO="$(find_latest_iso "$ISO_DIR")"
 [[ -n "$ISO" ]] || { echo "No ISO found; run ./build.sh first" >&2; exit 1; }
@@ -69,7 +73,7 @@ rm -f "$RESULT/qemu.pid" "$RESULT/monitor.sock" "$RESULT/qga.sock"
 echo "==> Booting $ISO (guest DHCP from $HOST_IP, NAT via $UPLINK)"
 qemu-system-x86_64 \
   -name cosmalia-artix-live \
-  -enable-kvm -cpu host -m 4096 -smp 4 \
+  -enable-kvm -cpu host -m "$MEM" -smp 4 \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
   -drive if=pflash,format=raw,file="$RESULT/OVMF_VARS.fd" \
   -cdrom "$ISO" -boot order=d \

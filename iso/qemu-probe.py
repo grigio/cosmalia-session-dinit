@@ -160,7 +160,7 @@ def main():
                  "greetd|tuigreet' || true",
                  contains("cosmic-comp", "noctalia"), 20),
                 ("wayland socket", "ls -l /run/user/1000/wayland-* 2>&1 || true",
-                 "wayland-", 20),
+                 lambda out: "No such file" not in out and "wayland-" in out, 20),
                 ("user dinit services",
                  "sudo -u liveuser env XDG_RUNTIME_DIR=/run/user/1000 "
                  "dinitctl --user list 2>&1 | "
@@ -183,8 +183,10 @@ def main():
                  "ls -d /home/liveuser/Desktop /home/liveuser/Downloads "
                  "/home/liveuser/Pictures 2>&1 || true",
                  lambda out: "XDG_DESKTOP_DIR" in out and "No such file" not in out, 20),
-                ("cosmalia log", "cat /run/user/1000/cosmalia-session.log 2>&1 || true",
-                 None, 20),
+                ("cosmalia log",
+                 "test -f /run/user/1000/cosmalia-session.log && "
+                 "cat /run/user/1000/cosmalia-session.log || echo MISSING",
+                 contains("cosmalia:"), 20),
                 ("packages",
                  "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia "
                  "greetd greetd-tuigreet alacritty cosmic-settings 2>&1",

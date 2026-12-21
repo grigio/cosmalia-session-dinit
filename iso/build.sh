@@ -54,9 +54,13 @@ esac
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 SUDO=(); (( EUID == 0 )) || SUDO=(sudo)
 
-for tool in makepkg repo-add curl limine tar bsdtar lsinitcpio sha256sum; do
+for tool in makepkg repo-add curl limine tar bsdtar lsinitcpio sha256sum meson ninja; do
     command -v "$tool" >/dev/null || { echo "$tool not found (see README.md)" >&2; exit 1; }
 done
+[[ -f /usr/share/hwdata/pnp.ids ]] || {
+    echo "hwdata not found (install hwdata; needed to build libdisplay-info)" >&2
+    exit 1
+}
 # mkarchiso is vendored in iso/tools so the build needs no Arch repository.
 # The strap tool is basestrap on Artix (artools-base) or pacstrap elsewhere.
 [[ -x "$ISO_DIR/tools/mkarchiso" ]] || {
@@ -173,6 +177,19 @@ for old in "$REPO_DIR"/cosmic-comp-traffic-*.pkg.tar.zst; do
         rm -f "$old" "${old}.src"
     fi
 done
+
+# Older builds pruned from the release are replaced by the local libdisplay-info
+# compatibility package, so drop any stale one before rebuilding.
+rm -f "$REPO_DIR"/libdisplay-info-*.pkg.tar.zst \
+      "$REPO_DIR"/libdisplay-info-*.pkg.tar.zst.src
+log "Building libdisplay-info 0.4.0 compatibility package for the local [cosmalia] repository"
+rm -rf "$WORK_DIR/libdisplay-info"
+cp -a "$ISO_DIR/libdisplay-info" "$WORK_DIR/libdisplay-info"
+(
+    cd "$WORK_DIR/libdisplay-info"
+    PKGDEST="$REPO_DIR" SRCDEST="$WORK_DIR/sources" \
+        makepkg --noconfirm --force --nodeps
+)
 
 # Create the local repository early so the browser probe below can sync all
 # configured databases (including [cosmalia]) without errors.
@@ -348,7 +365,8 @@ for required in usr/bin/cosmalia-session \
                 etc/dinit.d/zramen \
                 etc/dinit.d/boot.d/zramen \
                 etc/dinit.d/config/zramen.conf \
-                etc/sysctl.d/99-cosmalia-zramen.conf; do
+                etc/sysctl.d/99-cosmalia-zramen.conf \
+                usr/lib/libdisplay-info.so.4; do
     [[ -e "$live_root/$required" ]] || {
         echo "missing $required in the live root (cosmalia-session-dinit not installed?)" >&2
         exit 1

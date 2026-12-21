@@ -1,0 +1,33 @@
+# Local [cosmalia] compatibility package.
+#
+# Artix currently ships libdisplay-info 0.3.0 (soname 3), while the pinned
+# cosmic-comp-traffic release is linked against libdisplay-info 0.4.0
+# (soname 4). Without soname 4 cosmic-comp exits immediately, the session
+# ends, and greetd falls back to the login greeter. Build the official
+# 0.4.0 release so the live ISO contains the library the compositor needs.
+#
+# If Artix later ships 0.4.0-1 or newer, pacman prefers the newer package
+# (or an identical official one) and this fallback becomes a no-op.
+pkgname=libdisplay-info
+pkgver=0.4.0
+pkgrel=1
+pkgdesc='EDID and DisplayID library (local compatibility build for cosmic-comp)'
+arch=(x86_64)
+url='https://gitlab.freedesktop.org/emersion/libdisplay-info'
+license=(MIT)
+depends=(glibc)
+makedepends=(meson ninja hwdata)
+provides=('libdisplay-info.so=4-64')
+source=("https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/$pkgver/libdisplay-info-$pkgver.tar.gz")
+sha256sums=('787b58aec473830b0030251ba2b880560b4b3853dc5d6961a6e9701abae29b55')
+
+build() {
+    cd "libdisplay-info-$pkgver"
+    meson setup build --prefix=/usr --buildtype=release
+    meson compile -C build
+}
+
+package() {
+    cd "libdisplay-info-$pkgver"
+    DESTDIR="$pkgdir" meson install -C build
+}

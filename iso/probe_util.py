@@ -99,7 +99,8 @@ def drain(s, wait=0.3):
 class SerialShell:
     """Marker-delimited command runner over a QEMU serial console.
 
-    The installed system intentionally has no qemu-ga, so this is the fallback
+    The installed system has no qemu-ga (the postinstall removes the
+    packages), so this is the fallback
     transport for its checks.  Login tries the (user, password) pairs supplied
     by the caller, in order; installed-probe.py uses root with the Calamares
     password first because the installed username is discovered dynamically.

@@ -1,218 +1,182 @@
-# Cosmalia. A minimal COSMIC desktop on dinit (under 1 GB RAM)
+# Cosmalia
+
+**A modern minimal Linux session and distro based on Noctalia, cosmic-comp and Artix Linux with dinit.**
 
 ![Cosmalia Desktop](./cosmalia-session-dinit.png)
 
-**Cosmalia** is built from these components:
+<video src="https://github.com/user-attachments/assets/f2272d54-2a70-4641-93fa-72e990cb126e" controls></video>
 
-- [cosmic-comp-traffic](https://github.com/grigio/cosmic-comp-traffic) - COSMIC Wayland compositor (traffic-light decorations, blur, animations, 3-finger swipes, in-process Alt+Tab)
-- [noctalia](https://github.com/noctalia-dev/noctalia) - Shell: bar, dock, launcher, notifications, lock screen, idle/suspend, MPRIS, polkit agent
-- [dinit](https://github.com/davmac314/dinit) - minimal init system
-- [artix linux](https://artixlinux.org/) - a minimal systemd-free archlinux (also archlinux/cachyos systemd is supported, use [cosmalia-session](https://github.com/grigio/cosmalia-session) instead)
+**Cosmalia** is a lightweight Linux session and distribution based on [Artix Linux](https://artixlinux.org/) with the [dinit](https://github.com/davmac314/dinit) init system. It combines the [cosmic-comp-traffic](https://github.com/grigio/cosmic-comp-traffic) Wayland compositor with the [Noctalia](https://github.com/noctalia-dev/noctalia) shell and stays under 1 GB of RAM.
 
-`cosmalia-session` is the opinionated XDG session that starts them together. It appears in any Wayland-capable login manager (like greetd). You can install Cosmalia in Artix Linux or try/install Cosmalia via Live ISO attached in the [releases](https://github.com/grigio/cosmalia-session-dinit/releases).
+It is available in two forms:
 
-## Contents
+- **Cosmalia Linux**: a standalone, installable x86-64 live ISO with an offline Calamares installer and Limine (BIOS and UEFI). Download it from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases).
+- **Cosmalia Session** (`cosmalia-session-dinit`): the same desktop packaged as an XDG session for existing Artix Linux installations running dinit.
 
-- [Stack](#stack)
-- [Install](#install)
-- [Live ISO](#live-iso)
-- [Files Installed](#files-installed)
-- [Session & services](#session--services)
-- [Troubleshooting & FAQ](#troubleshooting--faq)
-- [Reverting](#reverting)
-- [License](#license)
+The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus a local `[cosmalia]` repository. For the systemd variant on Arch Linux/CachyOS, see [cosmalia-session](https://github.com/grigio/cosmalia-session).
 
----
+## Project at a glance
+
+| | |
+|---|---|
+| **Distribution** | Cosmalia |
+| **Base** | [Artix Linux](https://artixlinux.org/) (rolling, systemd-free) |
+| **Init** | [dinit](https://github.com/davmac314/dinit) |
+| **Desktop** | COSMIC compositor ([cosmic-comp-traffic](https://github.com/grigio/cosmic-comp-traffic)) + [Noctalia](https://github.com/noctalia-dev/noctalia) shell |
+| **Architecture** | x86-64 |
+| **Packages** | pacman (Artix repositories) |
+| **Bootloader** | [Limine](https://limine-bootloader.org/) (BIOS + UEFI) |
+| **Installer** | Calamares, offline |
+| **Project website** | https://github.com/grigio/cosmalia-session-dinit |
+| **Documentation** | This README and [`iso/README.md`](iso/README.md) |
+| **Support / bugs** | [GitHub Issues](https://github.com/grigio/cosmalia-session-dinit/issues) |
+| **Install media** | [GitHub Releases](https://github.com/grigio/cosmalia-session-dinit/releases) |
+| **License** | MIT ([LICENSE](LICENSE)) |
+
+## Download and install
+
+### Live ISO
+
+Every GitHub release attaches the live ISO, the session package and the package checksums. See the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases) for the latest files and release notes.
+
+**Requirements**
+
+- x86-64 PC with UEFI or legacy BIOS (boot with Secure Boot disabled)
+- USB flash drive
+- 2 GB RAM minimum; the `copytoram=y` entry needs more because it loads the image into RAM
+- A disk to install to (the installer erases the selected disk)
+
+**Write the latest ISO to a USB stick**
+
+Download the ISO from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases), then write it to a USB stick:
+
+```sh
+# Replace /dev/sda with your USB device and adjust the ISO path; check with lsblk first.
+sudo dd if=/path/to/cosmalia-*.iso of=/dev/sda \
+     bs=1M status=progress conv=nocreat oflag=direct
+sudo sync
+```
+
+**Boot and install**
+
+The Limine menu offers a normal entry and a safe `copytoram=y` entry for slow USB media. The live image autologins as `liveuser` into Cosmalia. To install, launch **Install Cosmalia** from the application menu or run `cosmalia-installer`. The offline installer copies the running system to disk and sets up Limine and dinit; no network connection is required.
+
+The image includes the Artix kernel, firmware and microcode, dinit services, greetd/tuigreet, cosmic-comp-traffic, Noctalia, COSMIC Settings, cosmic-files, Alacritty, ungoogled-chromium, Octopi, cosmic-screenshot, fastfetch, portals, NetworkManager, PipeWire/WirePlumber, chrony, zramen and Calamares. See [`iso/README.md`](iso/README.md) for build and hardware details.
+
+### Session package
+
+For an existing Artix Linux system, install only the session. The package is `arch=any` and runs on baseline x86-64. It installs the launcher, XDG session entry, dinit user services and greeter helper.
+
+Download the package and its `.sha256` file from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases), then from the download directory:
+
+```sh
+sha256sum -c ./*.pkg.tar.zst.sha256
+sudo pacman -U ./*.pkg.tar.zst
+```
+
+Alternatively, `./scripts/install.sh` copies the files from the checkout (`--default` also selects Cosmalia in gtkgreet). Nothing edits `/etc/greetd` unless you pass `--default` or run `sudo cosmalia-session-default`. Greeters reading `/usr/share/wayland-sessions` list Cosmalia automatically; for gtkgreet use `sudo cosmalia-session-default --list` to add it without changing the default.
 
 ## Stack
 
 | Component | Role |
 |-----------|------|
-| `cosmic-comp-traffic` | Compositor (DRM/KMS, `--no-xwayland`); provides `/usr/bin/cosmic-comp` |
+| `cosmic-comp-traffic` | COSMIC Wayland compositor (`--no-xwayland`), provides `/usr/bin/cosmic-comp` |
 | `noctalia` | Bar, dock, launcher, notifications, lock, idle, MPRIS, polkit agent |
-| `cosmic-settings-daemon` | Live theme/keybind changes via cosmic-config |
+| `cosmic-settings-daemon` | Live theme and keybinding changes |
 | `xdg-desktop-portal-cosmic` | File chooser, settings, access, remote desktop |
-| `xdg-desktop-portal-wlr` | Screenshot/screen cast via `ext_image_copy_capture` (OBS) |
-| `xdg-desktop-portal-gtk` | Fallback for Print/Account/Email/etc. |
-| `polkit` + `gnome-keyring` | Polkit daemon/agent + Secret Service |
+| `xdg-desktop-portal-wlr` | Screen capture (OBS) via `ext_image_copy_capture` |
+| `xdg-desktop-portal-gtk` | Fallback for Print/Account/Email and others |
+| `polkit`, `gnome-keyring` | Policy daemon/agent and Secret Service |
 | `cosmalia-session` | Launcher, XDG entry, dinit user services, greeter helper |
 
-Not included (install separately if needed): `voxtype`, `syncthing`, `gvfs`, `polkit-gnome`.
+Not included: `voxtype`, `syncthing`, `gvfs`, `polkit-gnome`.
 
-The session exports `XDG_CURRENT_DESKTOP=cosmalia:COSMIC`: the `:COSMIC` suffix selects the cosmic portal backend, while putting `cosmalia` first makes `cosmalia-portals.conf` win.
+The session exports `XDG_CURRENT_DESKTOP=cosmalia:COSMIC`, selecting the cosmic portal backend while `cosmalia-portals.conf` takes precedence.
 
----
-
-## Install
-
-The package is `arch=any` (scripts, services and config only) and runs on baseline x86-64 — no x86-64-v3 assumptions. For the systemd / x86-64-v3 build use [cosmalia-session](https://github.com/grigio/cosmalia-session).
-
-**Package (recommended — pacman owns `/usr`):**
-
-```sh
-gh release download --repo grigio/cosmalia-session-dinit \
-  -p 'cosmalia-session-dinit-*.pkg.tar.zst*' -D /tmp/cosmalia
-cd /tmp/cosmalia && sha256sum -c ./*.pkg.tar.zst.sha256
-sudo pacman -U ./*.pkg.tar.zst
-```
-
-Or build locally with `makepkg -fi`. The package is version-less in the source tree: `pkgver`/`pkgrel` are computed from git tags and commit history (override with `SESSION_VERSION=1.7.1 SESSION_PKGREL=1 makepkg -f`). CI uses `--nodeps` because some dependencies are absent from the build container; on a system with all deps installed `makepkg -fi` works without it.
-
-**Without a package:** `./scripts/install.sh` copies the files directly (`--default` also sets the greeter default). The script refuses to overwrite files owned by the package — rebuild it instead.
-
-Nothing edits `/etc/greetd` unless you pass `--default` or run `sudo cosmalia-session-default`. Greeters reading `/usr/share/wayland-sessions` (Noctalia Greeter, GDM, SDDM) list Cosmalia immediately. For gtkgreet, add it to the dropdown without changing the default: `sudo cosmalia-session-default --list`.
-
----
-
-## Live ISO
-
-A ready-to-boot Artix/dinit live image is attached to every `v*` release (current: **v1.7.1**). It boots dinit → greetd/tuigreet → `cosmalia-session-dinit` using only Artix packages. Limine (BIOS + UEFI) offers a normal entry and a safe `copytoram=y` fallback for slow USB sticks; the kernel cmdline registers no serial console (avoids bare-metal hangs). The offline installer deploys Limine on the installed system too.
-
-```sh
-gh release download v1.7.1 -R grigio/cosmalia-session-dinit -p '*.iso' -D /tmp/cosmalia-iso
-# Replace /dev/sda with your stick; check with lsblk first.
-sudo dd if=/tmp/cosmalia-iso/cosmalia-artix-dinit-*.iso of=/dev/sda \
-     bs=1M status=progress conv=nocreat oflag=direct
-sudo sync
-```
-
-Boot stages print `cosmalia:` markers to the console and to `BOOTLOG.TXT` on the `ARCHISO_EFI` partition, so a stall after `squashfs: version 4.0` can be pinpointed. The image also ships an offline Calamares installer ("Install Cosmalia") that copies the live environment to disk and sets up Limine + dinit. See `iso/README.md`.
-
-Both the live image and the installed system use zram swap: the official Artix `galaxy` packages `zramen` + `zramen-dinit` are enabled as the `zramen` dinit service, with Cosmalia config and sysctl defaults. Inspect it with `cat /proc/swaps` and `dinitctl status zramen`.
-
----
-
-## Files Installed
+## Installed files
 
 | Path | Purpose |
 |------|---------|
-| `/usr/bin/cosmalia-session` | Launcher: compositor → Wayland socket → env → restart portals → start dinit target |
-| `/usr/share/wayland-sessions/cosmalia.desktop` | XDG session entry (**Cosmalia**) |
-| `/usr/share/xdg-desktop-portal/cosmalia-portals.conf` | Portal routing: cosmic for FileChooser/settings/access/remote desktop, wlr for ScreenCast/Screenshot, GTK fallback |
-| `/etc/xdg/xdg-desktop-portal-wlr/cosmalia` | Screen capture without the broken picker: `chooser_type=none`, fixed `output_name` |
+| `/usr/bin/cosmalia-session` | Launcher: compositor, Wayland socket, session env, portals, dinit target |
+| `/usr/share/wayland-sessions/cosmalia.desktop` | XDG session entry |
+| `/usr/share/xdg-desktop-portal/cosmalia-portals.conf` | Portal routing: cosmic, wlr for screen capture, GTK fallback |
+| `/etc/xdg/xdg-desktop-portal-wlr/cosmalia` | Screen capture config (`chooser_type=none`, fixed `output_name`) |
 | `/etc/udev/rules.d/99-cosmalia-backlight.rules` | Backlight write access for the `video` group |
-| `/etc/udev/rules.d/99-cosmalia-drm.rules` | `/dev/dri/*` access for `video` until elogind registers a seat |
-| `/usr/share/polkit-1/rules.d/cosmalia-session.rules` | Lets local admins change Wi-Fi |
-| `/etc/dinit.d/user/cosmalia-session.target` | Session target (internal), `depends-ms` on the services below |
+| `/etc/udev/rules.d/99-cosmalia-drm.rules` | `/dev/dri/*` access for `video` before a seat is registered |
+| `/usr/share/polkit-1/rules.d/cosmalia-session.rules` | Allows local admins to change Wi-Fi |
+| `/etc/dinit.d/user/cosmalia-session.target` | Session target, `depends-ms` on the services below |
 | `/etc/dinit.d/user/noctalia` | Noctalia service (`restart=on-failure`) |
 | `/etc/dinit.d/user/cosmic-settings-daemon` | Settings daemon (`restart=on-failure`) |
 | `/usr/bin/cosmalia-session-default` | Opt-in greeter default helper |
 
----
+## Session and services
 
-## Session & services
-
-Started by the launcher / supervised by dinit:
+Started by the launcher or supervised by dinit:
 
 | Process | Notes |
 |---------|-------|
-| `cosmic-comp --no-xwayland` | Compositor (`cosmic-comp-traffic` fork); started by the launcher before the socket exists |
-| `noctalia` | Shell; dinit service, stopped when the target stops |
-| `cosmic-settings-daemon` | Config watchers; same lifecycle |
-| `xdg-desktop-portal` + `xdg-desktop-portal-cosmic` | Restarted per login (the cosmic backend has no stop-on-logout hook and keeps a stale `WAYLAND_DISPLAY`) |
+| `cosmic-comp --no-xwayland` | Compositor, started before the Wayland socket exists |
+| `noctalia` | Shell, stopped when the session target stops |
+| `cosmic-settings-daemon` | Config watchers, same lifecycle |
+| `xdg-desktop-portal` + `xdg-desktop-portal-cosmic` | Restarted per login to avoid a stale `WAYLAND_DISPLAY` |
 
-Already covered, no session entry needed: `dbus-daemon` (user bus), `pipewire`/`wireplumber`, `gnome-keyring-daemon` (Secret Service, PAM-unlocked), `gvfs-*`/`xdg-document-portal`, `upower`/`power-profiles-daemon`/`NetworkManager` (system services).
+Already covered without a session entry: `dbus-daemon`, `pipewire`/`wireplumber`, `gnome-keyring-daemon`, `gvfs`/`xdg-document-portal`, `upower`, `power-profiles-daemon` and `NetworkManager`.
 
-Accessibility is intentionally disabled: the launcher exports `NO_AT_BRIDGE=1` and `QT_ACCESSIBILITY=0`, so GTK/Qt apps cannot D-Bus-activate AT-SPI. Screen readers are not supported. greetd leaves `LANG` unset, so the launcher defaults it to `en_US.UTF-8` (now generated in the live image, with `C.UTF-8` as fallback) to avoid `InvalidLanguage` errors in COSMIC apps.
+Portals are D-Bus activated, not dinit units. The launcher publishes the session environment (Wayland, session type and IDs, XDG base dirs) to D-Bus activation and the dinit user manager so Noctalia, services and portals resolve the same Wayland socket, config and state paths as the shell. Standard XDG user directories are mapped from the first login.
 
-Portals are **D-Bus activated**, not dinit units. The launcher publishes the session environment on the D-Bus activation bus and kills stale portals from previous logins. Via `dinitctl --user setenv` it passes `WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_TYPE`, `XDG_SESSION_DESKTOP`, `XDG_SESSION_ID`, `XDG_SESSION_CLASS`, `DESKTOP_SESSION`, `XDG_RUNTIME_DIR`, `PATH`, `LANG`, `NO_AT_BRIDGE`, `QT_ACCESSIBILITY` and the resolved XDG base directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS`) — without `XDG_SESSION_ID`, Noctalia's lock/idle monitoring breaks, and without the base dirs the services and portals (which do not inherit the launcher's shell) would fall back to different config/state locations than your shell. `xdg-user-dirs` and `xdg-utils` are dependencies; the standard user dirs (`Desktop`, `Downloads`, `Pictures`, …) are mapped in `~/.config/user-dirs.dirs` from the first login.
+The session target is `internal` and uses `depends-ms` on `noctalia` and `cosmic-settings-daemon`; services do not depend back on it because dinit rejects cycles. After an in-place package upgrade, run `dinitctl --user reload <svc>` or restart the session.
 
-```sh
-$ dinitctl --user list
-[[+]     ] boot
-[{+}     ] dbus
-[{+}     ] pipewire
-[{+}     ] pipewire-pulse
-[{+}     ] wireplumber
-[[+]     ] cosmalia-session.target
-[{+}     ] noctalia
-[{+}     ] cosmic-settings-daemon
-```
+Accessibility is intentionally disabled (`NO_AT_BRIDGE=1`, `QT_ACCESSIBILITY=0`); screen readers are not supported. greetd leaves `LANG` unset, so the launcher defaults it to `en_US.UTF-8`.
 
-The target is `internal` with `depends-ms` on `noctalia` and `cosmic-settings-daemon`. Services do **not** depend back on it — dinit rejects the cycle; stopping the target stops them. The system manager runs `boot` → `system` → `login.target`, with `greetd`, `dbus`, `NetworkManager` and a serial getty in `/etc/dinit.d/boot.d/`. The launcher does not reload service definitions on every login; after an in-place package upgrade, run `dinitctl --user reload <svc>` explicitly (or restart the session).
+**Permissions**
 
-**Permissions to be aware of:**
+- **Brightness:** Noctalia writes the backlight sysfs directly; your user must be in the `video` group.
+- **Polkit / NetworkManager:** dinit user services live in `user-1000.userspawn`, not the logind session cgroup, so polkit cannot use locality. The shipped rule authorises `wheel`/`sudo` by group.
+- **Keyring:** if the `login` keyring password differs from the account password, PAM cannot unlock it and a prompt appears every login.
 
-- **Brightness:** Noctalia writes the backlight sysfs directly; the udev rule grants the `video` group write access (your user must be in `video`).
-- **Polkit / NetworkManager:** under dinit, user services live in `user-1000.userspawn`, not the logind session cgroup, so polkit cannot rely on locality. The shipped rule authorises `wheel`/`sudo` by group; Noctalia's agent is on by default (`shell.polkit_agent = true`).
-- **Keyring:** Noctalia reads its storage key from the Secret Service at login. If the `login` keyring password differs from the account password, PAM cannot unlock it and a prompt appears every login.
-
----
-
-## Troubleshooting & FAQ
-
-**Logs**
+## Troubleshooting
 
 ```sh
-tail -f "$XDG_RUNTIME_DIR/cosmalia-session.log"   # launcher + compositor (truncated each login)
-dinitctl --user catlog noctalia                   # shell
-dinitctl --user catlog cosmic-settings-daemon     # settings daemon
+tail -f "$XDG_RUNTIME_DIR/cosmalia-session.log"   # launcher and compositor log
+dinitctl --user catlog noctalia                   # shell log
+dinitctl --user catlog cosmic-settings-daemon     # settings daemon log
 ```
-
-**FAQ**
-
-- **Hybrid tiling?** Yes — `SUPER + Y`.
-- **Use upstream `cosmic-comp` instead?** It works but lacks the fork's extras (traffic-light decorations, blur, animations, 3-finger swipes, in-process Alt+Tab). The binary is called `cosmic-comp` either way; the choice is which package provides it.
-- **Cosmic Settings or Noctalia settings?** Both — complementary. Window/compositor behaviour and keyboard shortcuts live in Cosmic Settings; bar, dock, launcher, notifications, lock and idle live in Noctalia settings.
-
-<details>
-<summary>Common issues</summary>
 
 | Issue | Check |
 |-------|-------|
-| Noctalia doesn't start | `dinitctl --user catlog noctalia`, `tail "$XDG_RUNTIME_DIR/cosmalia-session.log"`, `ss -xlp \| grep wayland` |
-| Brightness unavailable | `id` (needs `video`), `ls -l /sys/class/backlight/*/brightness` (should be `root:video 664`), `udevadm trigger --subsystem-match=backlight --action=add` |
-| Cannot switch Wi-Fi | `pkcheck --action-id org.freedesktop.NetworkManager.settings.modify.system --process $$`, `id` (needs `wheel`) |
-| Portal backends not starting | `XDG_CURRENT_DESKTOP=cosmalia:COSMIC /usr/lib/xdg-desktop-portal -v -r`, `pacman -Q xdg-desktop-portal-gtk xdg-desktop-portal-cosmic` |
-| No "Screen Capture (PipeWire)" in OBS | `pacman -Q xdg-desktop-portal-wlr`, ensure `ScreenCast=wlr` in `cosmalia-portals.conf`, then restart portal + OBS (cosmic backend crashes on `ext_image_copy_capture_session_v1`) |
-| Capture picker cancelled immediately | cosmic-comp's picker is incompatible with portal-wlr; `chooser_type=none` and `output_name=eDP-1` are shipped — change `output_name` for other displays (`wayland-info`) |
-| File dialogs wrong/missing | `pacman -Q xdg-desktop-portal-cosmic xdg-desktop-portal-gtk`, re-run the portal check; a user config in `~/.config/xdg-desktop-portal/` overrides the shipped one |
-| Black screen on real hardware (live ISO) | Read `/run/user/1000/cosmalia-session.log` (copied to `SESSIONLOG.TXT` on the USB FAT partition); the launcher waits for a real DRM card and skips `simpledrm` via `COSMIC_DRM_BLOCK_DEVICES`; check the last `cosmalia:` console marker |
-| "Failed to open service channel Wayland connection" | Harmless — no Mutter service channel under cosmic-comp |
-| Traffic-light decorations missing | From `cosmic-comp-traffic` (`pacman -Q cosmic-comp-traffic`); upstream lacks them |
-| Greeter doesn't default to Cosmalia | Intentional — `sudo cosmalia-session-default` or pick it once (Noctalia Greeter remembers) |
-| Session log missing | `XDG_RUNTIME_DIR` must exist; launch from a logind login, not a bare console |
+| Noctalia does not start | `dinitctl --user catlog noctalia`, session log, `ss -xlp \| grep wayland` |
+| Brightness unavailable | `id` (needs `video`), backlight file permissions, `udevadm trigger --subsystem-match=backlight --action=add` |
+| Cannot switch Wi-Fi | `id` (needs `wheel`), polkit rule |
+| Portals not starting | `XDG_CURRENT_DESKTOP=cosmalia:COSMIC /usr/lib/xdg-desktop-portal -v -r` |
+| No screen capture in OBS | `xdg-desktop-portal-wlr` installed, `ScreenCast=wlr` in `cosmalia-portals.conf` |
+| Capture picker cancelled | Change `output_name` in the portal-wlr config for your display (`wayland-info`) |
+| Wrong or missing file dialogs | `xdg-desktop-portal-cosmic` and `xdg-desktop-portal-gtk` installed; user config in `~/.config/xdg-desktop-portal/` overrides the shipped one |
+| Black screen on live ISO hardware | Read `/run/user/1000/cosmalia-session.log` or `SESSIONLOG.TXT` on the USB partition and the last `cosmalia:` console marker |
 
-</details>
+**FAQ**
 
----
+- **Hybrid tiling?** Yes, `SUPER + Y`.
+- **Upstream `cosmic-comp`?** Works but lacks the fork's traffic-light decorations, blur, animations, 3-finger swipes and in-process Alt+Tab.
+- **Cosmic Settings or Noctalia settings?** Both: compositor and shortcuts in Cosmic Settings; bar, dock, launcher, notifications, lock and idle in Noctalia settings.
+
+## Building from source
+
+- **Session package:** `makepkg -fi` (see `PKGBUILD` for version overrides and CI flags).
+- **Live ISO:** `cd iso && SESSION_SRC_DIR=.. ./build.sh`. Host requirements, environment overrides, test scripts and layout are in [`iso/README.md`](iso/README.md).
 
 ## Reverting
 
-<details>
-<summary>Click to expand</summary>
-
 ```sh
-# Restore previous gtkgreet config
-sudo cp -a /etc/greetd/config.toml.bak.<timestamp> /etc/greetd/config.toml
-sudo cp -a /etc/greetd/environments.bak.<timestamp> /etc/greetd/environments
-
-# Remove package
 sudo pacman -R cosmalia-session-dinit
-
-# Or remove a manual install
-sudo rm /usr/share/wayland-sessions/cosmalia.desktop \
-        /usr/bin/cosmalia-session /usr/bin/cosmalia-session-default \
-        /etc/dinit.d/user/cosmalia-session.target \
-        /etc/dinit.d/user/noctalia /etc/dinit.d/user/cosmic-settings-daemon \
-        /usr/share/xdg-desktop-portal/cosmalia-portals.conf \
-        /usr/share/doc/cosmalia-session-dinit/README.md \
-        /usr/share/licenses/cosmalia-session-dinit/LICENSE \
-        /usr/share/polkit-1/rules.d/cosmalia-session.rules \
-        /etc/udev/rules.d/99-cosmalia-backlight.rules \
-        /etc/udev/rules.d/99-cosmalia-drm.rules
-# `reload` needs a service name in this dinit version; new services load on demand.
-dinitctl --user reload cosmalia-session.target 2>/dev/null || true
-
-# Optionally remove compositor
-sudo pacman -R cosmic-comp
 ```
 
-Removing the package does not restore the greeter config — point the greeter elsewhere first.
+For a manual install, remove the files listed under [Installed files](#installed-files). Removing the package does not restore greeter configuration.
 
-</details>
+## Support and releases
 
----
+- **Source, releases and release notes:** https://github.com/grigio/cosmalia-session-dinit/releases
+- **Bug reports and support:** https://github.com/grigio/cosmalia-session-dinit/issues
+- **Extended documentation:** [`iso/README.md`](iso/README.md)
 
 ## License
 

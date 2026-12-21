@@ -163,10 +163,24 @@ for svc in dbus logind userspawn NetworkManager greetd serial-getty-ttyS0 chrony
     [[ -e "/etc/dinit.d/$svc" ]] || { say "service $svc not found, skipping"; continue; }
     ln -sfn "../$svc" "/etc/dinit.d/boot.d/$svc"
 done
-# qemu-ga is enabled in the live image for the QEMU test harness, and its
-# boot.d symlink is copied to disk by Calamares. It has no place on an
-# installed system, so drop the copied link as well.
+# qemu-ga is enabled in the live image for the QEMU test harness. The
+# installed system boots on real hardware, so remove the guest-agent packages
+# themselves instead of only disabling them: -Rns drops them and any
+# dependency nothing else needs, and -n removes the backup files
+# (/etc/qemu/qemu-ga.conf, fsfreeze-hook). The copied boot.d symlink is not
+# owned by any package, so remove it explicitly too.
 rm -f /etc/dinit.d/boot.d/qemu-ga
+qga_pkgs=()
+while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] && qga_pkgs+=("$pkg")
+done < <(pacman -Qq qemu-guest-agent qemu-guest-agent-dinit 2>/dev/null || true)
+if (( ${#qga_pkgs[@]} )); then
+    say "removing live-only guest agent: ${qga_pkgs[*]}"
+    if ! pacman -Rns --noconfirm "${qga_pkgs[@]}"; then
+        say "error: failed to remove qemu-guest-agent"
+        exit 1
+    fi
+fi
 # tty1 belongs to greetd; dinit-rc's stock getty must not race it.
 rm -f /usr/lib/dinit.d/boot.d/agetty
 

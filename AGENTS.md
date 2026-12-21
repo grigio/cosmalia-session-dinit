@@ -106,6 +106,17 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
   from `[galaxy]`; the service ships disabled, so `customize_airootfs.sh`
   enables it in `boot.d` with config/sysctl defaults and `cosmalia-postinstall`
   re-asserts the symlink on the installed system.
+- **Local repo priority:** `[cosmalia]` must be listed before the Artix repos in
+  `iso/profile/pacman.conf`. pacman takes a duplicate package name from the
+  first repo listed, regardless of version, so putting `[cosmalia]` last lets
+  an older Artix package shadow a local one.
+- **Runtime sonames:** pinned local binaries (e.g. `cosmic-comp-traffic`) can
+  link against newer sonames than Artix ships. Keep a compatibility package
+  under `iso/<name>/PKGBUILD` built into `[cosmalia]`, add its build tools to
+  the `build.sh` checks and the CI bootstrap, and verify the required libraries
+  exist in the live root. A missing soname makes `cosmic-comp` exit, the
+  autologin session end, and greetd fall back to tuigreet; inspect `ldd` in the
+  built root and `/run/user/1000/cosmalia-session.log`.
 - Boot chain: initramfs → `switch_root /sbin/init` (→ `dinit-init`) → dinit →
   greetd + tuigreet on vt1 → autologin `liveuser` → `/usr/bin/cosmalia-session`
   → user dinit `cosmalia-session.target`.
@@ -134,8 +145,9 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - Flash with `dd bs=1M conv=nocreat oflag=direct`; verify read-back SHA-256.
 - CI: `.github/workflows/iso.yml` builds on `v*` tags and attaches the ISO
   (`--clobber`); it checks the two generated Limine entries in
-  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.1** (first
-  patch on Limine; v1.6.8 was the last GRUB/syslinux one). It restores real
-  D-Bus activation on installed systems and adds asserting QEMU probes.
+  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.2**. It
+  adds the local libdisplay-info 0.4.0 compatibility package, puts `[cosmalia]`
+  before Artix repos, removes qemu-guest-agent from installed systems, and
+  refreshes the README.
   cosmic-comp-traffic is pinned at `epoch-1.12.0` and `build.sh` discovers the
   newest asset.
