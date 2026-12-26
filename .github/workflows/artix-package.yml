@@ -131,10 +131,27 @@ jobs:
           $commit_section
           ### Install
 
+          Import and locally trust the [Cosmalia package repository](https://github.com/grigio/cosmalia-repo) signing key once:
+
           \`\`\`sh
-          gh release download $TAG -R $GITHUB_REPOSITORY -p '*.pkg.tar.zst*' -D /tmp/cosmalia-session-dinit
-          cd /tmp/cosmalia-session-dinit && sha256sum -c ./*.pkg.tar.zst.sha256
-          sudo pacman -U ./*.pkg.tar.zst
+          curl -fsSLO https://grigio.github.io/cosmalia-repo/cosmalia-repo.gpg
+          sudo pacman-key --add cosmalia-repo.gpg
+          sudo pacman-key --lsign-key 2CA9C0157338039326B8EBA5F346B6CF0A04CDCF
+          \`\`\`
+
+          Add the repository to \`/etc/pacman.conf\`:
+
+          \`\`\`ini
+          [cosmalia]
+          SigLevel = Required
+          Server = https://grigio.github.io/cosmalia-repo/x86_64
+          \`\`\`
+
+          Then install the session and compositor from the repository:
+
+          \`\`\`sh
+          sudo pacman -Syu
+          sudo pacman -S cosmic-comp-traffic cosmalia-session-dinit
           \`\`\`
 
           The package does not change the greeter default. To make it selectable

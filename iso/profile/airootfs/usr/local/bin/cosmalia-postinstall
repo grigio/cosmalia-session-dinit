@@ -14,6 +14,45 @@ rm -f /etc/elogind/logind.conf.d/99-cosmalia.conf
 rmdir /etc/elogind/logind.conf.d 2>/dev/null || true
 rm -f /run/cosmalia-bootlog.txt /SESSIONLOG.TXT /BOOTLOG.TXT 2>/dev/null || true
 
+# Keep the signed [cosmalia] repository enabled so the installed system can
+# update cosmalia-session-dinit and cosmic-comp-traffic from it. The live image
+# already ships the section and key; re-assert both for safety.
+if ! grep -q '^\[cosmalia\]' /etc/pacman.conf; then
+    cat >>/etc/pacman.conf <<'EOF'
+
+[cosmalia]
+SigLevel = Required
+Server = https://grigio.github.io/cosmalia-repo/x86_64
+EOF
+    say "enabled [cosmalia] repository in /etc/pacman.conf"
+fi
+cosmalia_section="$(awk '/^\[cosmalia\]/{f=1;next} f&&/^\[/{f=0} f' /etc/pacman.conf)"
+if ! grep -q '^Server *= *https://grigio.github.io/cosmalia-repo/x86_64$' \
+    <<<"$cosmalia_section"; then
+    say "error: [cosmalia] repository in /etc/pacman.conf is misconfigured"
+    exit 1
+fi
+cosmalia_key=/etc/pacman.d/cosmalia-repo.gpg
+cosmalia_fpr=2CA9C0157338039326B8EBA5F346B6CF0A04CDCF
+[[ -f "$cosmalia_key" ]] || {
+    say "error: missing $cosmalia_key"
+    exit 1
+}
+if ! pacman-key --list-keys "$cosmalia_fpr" >/dev/null 2>&1; then
+    pacman-key --add "$cosmalia_key"
+fi
+pacman-key --lsign-key "$cosmalia_fpr"
+say "trusted Cosmalia repository signing key $cosmalia_fpr"
+
+# The two Cosmalia packages must be present on the installed system; they were
+# installed from the signed [cosmalia] repository in the live root.
+for pkg in cosmalia-session-dinit cosmic-comp-traffic; do
+    pacman -Qq "$pkg" >/dev/null 2>&1 || {
+        say "error: required package $pkg is not installed"
+        exit 1
+    }
+done
+
 # The live image stubs the Secret Service and the COSMIC portal D-Bus
 # activation to /usr/bin/true (see customize_airootfs.sh). The installed
 # system needs the real services: restore the saved package files, and drop

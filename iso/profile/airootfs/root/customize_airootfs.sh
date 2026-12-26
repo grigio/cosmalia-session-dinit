@@ -56,10 +56,23 @@ if [[ -d "$rules/tiling_exception_defaults" && -f "$rules/tiling_exception_defau
 fi
 
 # ---------------------------------------------------------------------------
-# pacman works in the live system (signed packages from Artix repos only).
+# pacman works in the live system (signed packages from Artix and Cosmalia).
 # ---------------------------------------------------------------------------
 pacman-key --init
 pacman-key --populate artix
+
+# Trust the signed [cosmalia] repository key so cosmalia-session-dinit and
+# cosmic-comp-traffic verify in the live session and on the installed system.
+cosmalia_key=/etc/pacman.d/cosmalia-repo.gpg
+cosmalia_fpr=2CA9C0157338039326B8EBA5F346B6CF0A04CDCF
+[[ -f "$cosmalia_key" ]] || {
+    echo "cosmalia-repo.gpg not found at $cosmalia_key" >&2
+    exit 1
+}
+if ! pacman-key --list-keys "$cosmalia_fpr" >/dev/null 2>&1; then
+    pacman-key --add "$cosmalia_key"
+fi
+pacman-key --lsign-key "$cosmalia_fpr"
 
 # A build host with a newer libalpm writes a `%INSTALLED_DB%` key into the
 # local package database (e.g. for the two [cosmalia] packages). The Artix

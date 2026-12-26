@@ -2,22 +2,22 @@
 # Build a minimal Artix Linux (dinit) live ISO that boots straight into
 # Cosmalia via greetd + tuigreet.
 #
-# Run as the normal user (makepkg refuses to run as root). Only mkarchiso is
-# invoked through sudo. Nothing on the host is installed or overwritten:
-# packages are built into iso/local-repo and the ISO appears in iso/out/.
+# Run as the normal user: only mkarchiso is invoked through sudo. Nothing on
+# the host is installed or overwritten. The Cosmalia packages come from the
+# signed public repository, and the finished ISO appears in iso/out/.
 set -euo pipefail
 
 ISO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# Keep the generated packages and the mkarchiso work dir outside the source
-# repo, but put the finished ISO in the project's own (gitignored) iso/out/.
-# Point SESSION_SRC_DIR at the repo; override for CI or a different checkout.
+# Keep the mkarchiso work dir outside the source repo, but put the finished ISO
+# in the project's own (gitignored) iso/out/. Point SESSION_SRC_DIR at the repo;
+# override for CI or a different checkout.
 SRC_DIR="${SESSION_SRC_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
-[[ -f "$SRC_DIR/PKGBUILD" ]] || {
-    echo "SESSION_SRC_DIR does not look like the cosmalia-session-dinit repo: $SRC_DIR" >&2
+[[ -d "$SRC_DIR" ]] || {
+    echo "SESSION_SRC_DIR does not exist: $SRC_DIR" >&2
     exit 1
 }
 SOURCE_PROFILE="$ISO_DIR/profile"
-REPO_DIR="${ISO_REPO_DIR:-/tmp/opencode/cosmalia-session-dinit-iso/local-repo}"
+COSMALIA_REPO_URL="https://grigio.github.io/cosmalia-repo/x86_64"
 OUT_DIR="${ISO_OUT_DIR:-$SRC_DIR/iso/out}"
 WORK_DIR="${ISO_WORK_DIR:-/tmp/opencode/cosmalia-artix-dinit-iso-work}"
 # Package cache lives in the gitignored iso/pkg-cache (outside the wiped work
@@ -27,22 +27,20 @@ PKG_CACHE_DIR="${ISO_PKG_CACHE:-$ISO_DIR/pkg-cache}"
 # Work on a copy: generated pacman.conf / package list never touch the source.
 PROFILE="$WORK_DIR/profile"
 
-# Guard: generated packages and mkarchiso scratch must stay outside the source
-# checkout (no root-owned build debris in git). Two exceptions, both gitignored
-# and both chowned back to the invoking user: the finished ISO in iso/out and
-# the reusable package cache in iso/pkg-cache.
+# Guard: mkarchiso scratch must stay outside the source checkout (no root-owned
+# build debris in git). Two exceptions, both gitignored and both chowned back to
+# the invoking user: the finished ISO in iso/out and the reusable package cache
+# in iso/pkg-cache.
 SRC_REAL="$(realpath -m -- "$SRC_DIR")"
 ISO_OUT_REAL="$SRC_REAL/iso/out"
 OUT_REAL="$(realpath -m -- "$OUT_DIR")"
-for d in "$REPO_DIR" "$WORK_DIR"; do
-    [[ -n "$d" ]] || { echo "Refusing an empty build path" >&2; exit 1; }
-    case "$(realpath -m -- "$d")" in
-        /|/etc|/usr|/var|/boot|/home|/tmp|"$HOME"|"$SRC_REAL"|"$SRC_REAL"/*)
-            echo "Refusing unsafe build scratch path: $d" >&2
-            exit 1
-            ;;
-    esac
-done
+[[ -n "$WORK_DIR" ]] || { echo "Refusing an empty build path" >&2; exit 1; }
+case "$(realpath -m -- "$WORK_DIR")" in
+    /|/etc|/usr|/var|/boot|/home|/tmp|"$HOME"|"$SRC_REAL"|"$SRC_REAL"/*)
+        echo "Refusing unsafe build scratch path: $WORK_DIR" >&2
+        exit 1
+        ;;
+esac
 case "$OUT_REAL" in
     "$ISO_OUT_REAL"|"$ISO_OUT_REAL"/*) ;;
     "$SRC_REAL"|"$SRC_REAL"/*)
@@ -54,11 +52,11 @@ esac
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 SUDO=(); (( EUID == 0 )) || SUDO=(sudo)
 
-for tool in makepkg repo-add curl limine tar bsdtar lsinitcpio sha256sum meson ninja; do
+for tool in pacman limine bsdtar lsinitcpio; do
     command -v "$tool" >/dev/null || { echo "$tool not found (see README.md)" >&2; exit 1; }
 done
-[[ -f /usr/share/hwdata/pnp.ids ]] || {
-    echo "hwdata not found (install hwdata; needed to build libdisplay-info)" >&2
+[[ -f "$SOURCE_PROFILE/airootfs/etc/pacman.d/cosmalia-repo.gpg" ]] || {
+    echo "Cosmalia repository signing key missing from the ISO profile" >&2
     exit 1
 }
 # mkarchiso is vendored in iso/tools so the build needs no Arch repository.
@@ -72,11 +70,7 @@ command -v basestrap >/dev/null 2>&1 || command -v pacstrap >/dev/null 2>&1 || {
     exit 1
 }
 
-mkdir -p "$REPO_DIR" "$OUT_DIR"
-# Remove stale copies of our own package: repo-add would otherwise index an
-# older build alongside the one made below and could pick the wrong version.
-rm -f "$REPO_DIR"/cosmalia-session-dinit-*.pkg.tar.zst \
-      "$REPO_DIR"/cosmalia-session-dinit-*.pkg.tar.zst.src
+mkdir -p "$OUT_DIR"
 # mkarchiso uses _run_once markers in the work dir; reuse would silently skip
 # the changed profile files. This directory is build-only scratch space.
 "${SUDO[@]}" rm -rf "$WORK_DIR"
@@ -85,141 +79,22 @@ cp -a "$SOURCE_PROFILE" "$PROFILE"
 rm -f "$OUT_DIR"/*.iso
 
 # ---------------------------------------------------------------------------
-# 1. Build cosmalia-session-dinit from this source tree (pure file-copy pkg).
-# ---------------------------------------------------------------------------
-log "Building cosmalia-session-dinit package from $SRC_DIR"
-(
-    cd "$SRC_DIR"
-    # Runtime deps are pulled into the ISO by pacstrap; the build host does not
-    # need cosmic-comp/noctalia installed (CI builds in a bare Artix container).
-    PKGDEST="$REPO_DIR" makepkg --noconfirm --force --nodeps
-)
-
-# ---------------------------------------------------------------------------
-# 1b. cosmic-comp-traffic from the pinned upstream release (epoch-1.12.0).
-#     Older builds declared `systemd-libs`, which Artix does not ship; the
-#     rewrite below is a no-op for current builds but is kept as a safety net.
-#     Discover the newest published build dynamically: older assets are pruned
-#     from the release, so a hard-coded pkgrel 404s as soon as a new build lands.
-#     Set COSMIC_COMP_PKG to use a local copy instead.
-# ---------------------------------------------------------------------------
-COMP_TAG="${COSMIC_COMP_TAG:-epoch-1.12.0}"
-COMP_ASSET="${COSMIC_COMP_PKG:-}"
-COMP_DIR="$ISO_DIR/packages"
-mkdir -p "$COMP_DIR"
-if [[ -n "$COMP_ASSET" ]]; then
-    [[ -f "$COMP_ASSET" ]] || { echo "COSMIC_COMP_PKG does not exist: $COMP_ASSET" >&2; exit 1; }
-else
-    log "Finding newest cosmic-comp-traffic asset in $COMP_TAG"
-    # Unauthenticated GitHub API requests are rate-limited (HTTP 403 on shared
-    # CI runners), so pass a token when one is available.
-    api_auth=(-H "User-Agent: cosmalia-build")
-    gh_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-    if [[ -n "$gh_token" ]]; then
-        api_auth+=(-H "Authorization: Bearer $gh_token")
-    fi
-    asset_name=$(
-        curl -fsSL --max-time 60 "${api_auth[@]}" \
-            "https://api.github.com/repos/grigio/cosmic-comp-traffic/releases/tags/$COMP_TAG" |
-            grep -o '"name": *"cosmic-comp-traffic-[^"]*\.pkg\.tar\.zst"' |
-            sed -E 's/.*"name": *"([^"]+)"/\1/' | sort -V | tail -n 1
-    ) || asset_name=""
-    [[ -n "$asset_name" ]] || {
-        echo "no cosmic-comp-traffic package found in release $COMP_TAG" >&2
-        exit 1
-    }
-    COMP_ASSET="$COMP_DIR/$asset_name"
-    if [[ ! -f "$COMP_ASSET" ]]; then
-        log "Downloading $asset_name ($COMP_TAG)"
-        curl -fsSL --max-time 300 -o "$COMP_ASSET" \
-            "https://github.com/grigio/cosmic-comp-traffic/releases/download/$COMP_TAG/$asset_name"
-    fi
-fi
-
-# Verify the downloaded compositor against a published checksum when one is
-# available: COSMIC_COMP_SHA256, or a <asset>.sha256 sidecar next to it.
-comp_hash="$(sha256sum "$COMP_ASSET" | awk '{print $1}')"
-expected_hash="${COSMIC_COMP_SHA256:-}"
-if [[ -z "$expected_hash" && -f "$COMP_ASSET.sha256" ]]; then
-    read -r expected_hash <"$COMP_ASSET.sha256" || true
-fi
-if [[ -n "$expected_hash" ]]; then
-    expected_hash="${expected_hash%% *}"
-    [[ "$comp_hash" == "$expected_hash" ]] || {
-        echo "cosmic-comp-traffic checksum mismatch: expected $expected_hash, got $comp_hash" >&2
-        exit 1
-    }
-    log "Verified cosmic-comp-traffic SHA-256"
-fi
-
-comp_pkg="$REPO_DIR/$(basename "$COMP_ASSET")"
-comp_cached_hash=""
-[[ -f "$comp_pkg.src" ]] && read -r comp_cached_hash <"$comp_pkg.src" || true
-if [[ -f "$comp_pkg" && "$comp_cached_hash" == "$comp_hash" ]]; then
-    log "Reusing cached repack: $(basename "$comp_pkg")"
-else
-    log "Repacking $(basename "$COMP_ASSET") for the local [cosmalia] repository"
-    comp_extract="$WORK_DIR/cosmic-comp-traffic"
-    mkdir -p "$comp_extract"
-    tar -xf "$COMP_ASSET" -C "$comp_extract"
-    sed -i 's|^depend = systemd-libs$|depend = libelogind|' "$comp_extract/.PKGINFO"
-    (
-        cd "$comp_extract"
-        files=(.PKGINFO)
-        while IFS= read -r -d '' f; do
-            [[ $f == .PKGINFO ]] || files+=("$f")
-        done < <(find . -mindepth 1 -maxdepth 1 -printf '%P\0')
-        tar --zstd -cf "$comp_pkg" "${files[@]}"
-    )
-    printf '%s\n' "$comp_hash" >"$comp_pkg.src"
-fi
-
-# A stale compositor package in the local repo silently wins over the current
-# one: repo-add reads the version from .PKGINFO, so an old no-epoch filename
-# (cosmic-comp-traffic-1.12.0-41) is treated as newer than an epoch-prefixed
-# one (cosmic-comp-traffic-1:1.12.0-44) and the new entry gets removed. Keep
-# only the package we just repacked so the ISO always tests what we built.
-for old in "$REPO_DIR"/cosmic-comp-traffic-*.pkg.tar.zst; do
-    if [[ -f $old && $old != "$comp_pkg" ]]; then
-        rm -f "$old" "${old}.src"
-    fi
-done
-
-# Older builds pruned from the release are replaced by the local libdisplay-info
-# compatibility package, so drop any stale one before rebuilding.
-rm -f "$REPO_DIR"/libdisplay-info-*.pkg.tar.zst \
-      "$REPO_DIR"/libdisplay-info-*.pkg.tar.zst.src
-log "Building libdisplay-info 0.4.0 compatibility package for the local [cosmalia] repository"
-rm -rf "$WORK_DIR/libdisplay-info"
-cp -a "$ISO_DIR/libdisplay-info" "$WORK_DIR/libdisplay-info"
-(
-    cd "$WORK_DIR/libdisplay-info"
-    PKGDEST="$REPO_DIR" SRCDEST="$WORK_DIR/sources" \
-        makepkg --noconfirm --force --nodeps
-)
-
-# Create the local repository early so the browser probe below can sync all
-# configured databases (including [cosmalia]) without errors.
-rm -f "$REPO_DIR/cosmalia.db.tar.gz" "$REPO_DIR/cosmalia.files.tar.gz"
-repo-add "$REPO_DIR/cosmalia.db.tar.gz" "$REPO_DIR"/*.pkg.tar.zst >/dev/null
-
-# ---------------------------------------------------------------------------
-# 2. Pick a browser. Only Artix repos are configured: galaxy ships
+# 1. Pick a browser. Only Artix repos are configured: galaxy ships
 #    ungoogled-chromium and firefox. Noctalia dock pins need the exact
 #    desktop-entry stem, not the human-readable Name.
 # ---------------------------------------------------------------------------
 probe_conf="$WORK_DIR/browser-probe-pacman.conf"
 probe_db="$WORK_DIR/browser-probe-db"
-sed "s|@REPO_DIR@|$REPO_DIR|g" "$SOURCE_PROFILE/pacman.conf" >"$probe_conf"
+cp -f "$SOURCE_PROFILE/pacman.conf" "$probe_conf"
 mkdir -p "$probe_db"
 
 repo_has() {
     pacman -b "$probe_db" --config "$probe_conf" -Si "$1" >/dev/null 2>&1
 }
 
-log "Probing Artix repositories for a browser package"
+log "Syncing configured repositories (Artix + $COSMALIA_REPO_URL)"
 if ! "${SUDO[@]}" pacman -b "$probe_db" --config "$probe_conf" -Sy --noconfirm >/dev/null; then
-    echo "failed to sync Artix repositories for the browser probe" >&2
+    echo "failed to sync configured repositories for the browser probe" >&2
     exit 1
 fi
 
@@ -251,9 +126,9 @@ fi
 log "Using browser: $BROWSER_PKG (dock entry: $BROWSER_NAME)"
 
 # ---------------------------------------------------------------------------
-# 3. Generate the build pacman.conf, local repository and package list.
+# 2. Generate the build pacman.conf and package list.
 # ---------------------------------------------------------------------------
-sed "s|@REPO_DIR@|$REPO_DIR|g" "$SOURCE_PROFILE/pacman.conf" >"$PROFILE/pacman.conf"
+cp -f "$SOURCE_PROFILE/pacman.conf" "$PROFILE/pacman.conf"
 
 # Use a build-only package cache: mkarchiso passes -c to pacstrap/basestrap,
 # which would otherwise reuse the host's cache. A cache shared with another
@@ -270,20 +145,13 @@ cp -f "$SOURCE_PROFILE/mirrorlist-artix" "$PROFILE/airootfs/etc/pacman.d/"
 sed -i "s|@BROWSER@|$BROWSER_NAME|g" \
     "$PROFILE/airootfs/etc/skel/.local/state/noctalia/settings.toml"
 
-# The pinned traffic build provides/replaces cosmic-comp, so drop the repo
-# package and install the local one instead.
-sed -i '/^cosmic-comp$/d' "$PROFILE/packages.x86_64"
-printf '\n# compositor: pinned cosmic-comp-traffic release (local repo)\ncosmic-comp-traffic\n' \
-    >>"$PROFILE/packages.x86_64"
-
 printf '\n# browser chosen by build.sh: %s\n%s\n' "$BROWSER_PKG" "$BROWSER_PKG" \
     >>"$PROFILE/packages.x86_64"
 
-log "Local repository ready:"
-find "$REPO_DIR" -maxdepth 1 -name '*.pkg.tar.zst' -printf '    %f\n' | sort
+log "Cosmalia packages come from $COSMALIA_REPO_URL"
 
 # ---------------------------------------------------------------------------
-# 4. Build the ISO.
+# 3. Build the ISO.
 # ---------------------------------------------------------------------------
 log "Running mkarchiso (Limine BIOS+UEFI; work: $WORK_DIR, output: $OUT_DIR)"
 "${SUDO[@]}" env "PATH=$ISO_DIR/tools:$PATH" "$ISO_DIR/tools/mkarchiso" -v -w "$WORK_DIR" -o "$OUT_DIR" "$PROFILE"
@@ -312,7 +180,7 @@ grep -q 'copytoram=y' "$WORK_DIR/iso/boot/limine/limine.conf" || {
     echo "generated Limine menu lacks the safe copytoram=y entry" >&2
     exit 1
 }
-bsdtar -xOf "$iso" boot/limine/limine.conf | grep -q 'copytoram=y' || {
+grep -q 'copytoram=y' <<<"$(bsdtar -xOf "$iso" boot/limine/limine.conf)" || {
     echo "the built ISO's Limine menu lacks the safe copytoram=y entry" >&2
     exit 1
 }
@@ -352,7 +220,7 @@ fi
 log "Verified Artix live hooks and cosmalia_bootlog are registered in the initramfs"
 
 # ---------------------------------------------------------------------------
-# 4b. Verify the handoff after switch_root: /sbin/init must be dinit, and the
+# 3b. Verify the handoff after switch_root: /sbin/init must be dinit, and the
 #     launcher + user dinit units from cosmalia-session-dinit must be present.
 #     A broken /sbin/init is indistinguishable from an initramfs hang unless
 #     it is checked here.
@@ -373,13 +241,29 @@ for required in usr/bin/cosmalia-session \
                 etc/dinit.d/boot.d/zramen \
                 etc/dinit.d/config/zramen.conf \
                 etc/sysctl.d/99-cosmalia-zramen.conf \
+                etc/pacman.d/cosmalia-repo.gpg \
                 usr/lib/libdisplay-info.so.4; do
     [[ -e "$live_root/$required" ]] || {
         echo "missing $required in the live root (cosmalia-session-dinit not installed?)" >&2
         exit 1
     }
 done
-log "Verified /sbin/init -> dinit and cosmalia-session-dinit user units in the live root"
+grep -q '^\[cosmalia\]' "$live_root/etc/pacman.conf" || {
+    echo "live /etc/pacman.conf lacks the [cosmalia] repository" >&2
+    exit 1
+}
+grep -q '^Server *= *https://grigio.github.io/cosmalia-repo/x86_64$' \
+    "$live_root/etc/pacman.conf" || {
+    echo "live /etc/pacman.conf does not point [cosmalia] at the public repository" >&2
+    exit 1
+}
+for pkg in cosmalia-session-dinit cosmic-comp-traffic; do
+    compgen -G "$live_root/var/lib/pacman/local/$pkg-*" >/dev/null || {
+        echo "$pkg was not installed from the [cosmalia] repository" >&2
+        exit 1
+    }
+done
+log "Verified /sbin/init -> dinit, cosmalia-session-dinit units, and [cosmalia] repo config in the live root"
 
 # mkarchiso runs as root, so the ISO and the package cache would otherwise be
 # root-owned in the checkout. Hand both back to the invoking user (both paths

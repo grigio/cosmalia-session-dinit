@@ -13,7 +13,7 @@ It is available in two forms:
 - **Cosmalia Linux**: a standalone, installable x86-64 live ISO with an offline Calamares installer and Limine (BIOS and UEFI). Download it from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases).
 - **Cosmalia Session** (`cosmalia-session-dinit`): the same desktop packaged as an XDG session for existing Artix Linux installations running dinit.
 
-The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus a local `[cosmalia]` repository. For the systemd variant on Arch Linux/CachyOS, see [cosmalia-session](https://github.com/grigio/cosmalia-session).
+The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus the signed [`[cosmalia]` package repository](https://github.com/grigio/cosmalia-repo), which provides `cosmalia-session-dinit` and `cosmic-comp-traffic`. For the systemd variant on Arch Linux/CachyOS, see [cosmalia-session](https://github.com/grigio/cosmalia-session).
 
 ## Project at a glance
 
@@ -24,7 +24,7 @@ The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus a
 | **Init** | [dinit](https://github.com/davmac314/dinit) |
 | **Desktop** | COSMIC compositor ([cosmic-comp-traffic](https://github.com/grigio/cosmic-comp-traffic)) + [Noctalia](https://github.com/noctalia-dev/noctalia) shell |
 | **Architecture** | x86-64 |
-| **Packages** | pacman (Artix repositories) |
+| **Packages** | pacman (Artix repositories + signed `[cosmalia]` repository) |
 | **Bootloader** | [Limine](https://limine-bootloader.org/) (BIOS + UEFI) |
 | **Installer** | Calamares, offline |
 | **Project website** | https://github.com/grigio/cosmalia-session-dinit |
@@ -65,13 +65,29 @@ The image includes the Artix kernel, firmware and microcode, dinit services, gre
 
 ### Session package
 
-For an existing Artix Linux system, install only the session. The package is `arch=any` and runs on baseline x86-64. It installs the launcher, XDG session entry, dinit user services and greeter helper.
+For an existing Artix Linux system, install the session and compositor from the signed [Cosmalia package repository](https://github.com/grigio/cosmalia-repo). The package is `arch=any` and runs on baseline x86-64; it installs the launcher, XDG session entry, dinit user services and greeter helper.
 
-Download the package and its `.sha256` file from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases), then from the download directory:
+Import and locally trust the repository signing key once:
 
 ```sh
-sha256sum -c ./*.pkg.tar.zst.sha256
-sudo pacman -U ./*.pkg.tar.zst
+curl -fsSLO https://grigio.github.io/cosmalia-repo/cosmalia-repo.gpg
+sudo pacman-key --add cosmalia-repo.gpg
+sudo pacman-key --lsign-key 2CA9C0157338039326B8EBA5F346B6CF0A04CDCF
+```
+
+Add the repository to `/etc/pacman.conf`:
+
+```ini
+[cosmalia]
+SigLevel = Required
+Server = https://grigio.github.io/cosmalia-repo/x86_64
+```
+
+Then sync and install:
+
+```sh
+sudo pacman -Syu
+sudo pacman -S cosmic-comp-traffic cosmalia-session-dinit
 ```
 
 Alternatively, `./scripts/install.sh` copies the files from the checkout (`--default` also selects Cosmalia in gtkgreet). Nothing edits `/etc/greetd` unless you pass `--default` or run `sudo cosmalia-session-default`. Greeters reading `/usr/share/wayland-sessions` list Cosmalia automatically; for gtkgreet use `sudo cosmalia-session-default --list` to add it without changing the default.
@@ -162,7 +178,7 @@ dinitctl --user catlog cosmic-settings-daemon     # settings daemon log
 ## Building from source
 
 - **Session package:** `makepkg -fi` (see `PKGBUILD` for version overrides and CI flags).
-- **Live ISO:** `cd iso && SESSION_SRC_DIR=.. ./build.sh`. Host requirements, environment overrides, test scripts and layout are in [`iso/README.md`](iso/README.md).
+- **Live ISO:** `cd iso && ./build.sh` (pulls `cosmalia-session-dinit` and `cosmic-comp-traffic` from the signed `[cosmalia]` repository). Host requirements, environment overrides, test scripts and layout are in [`iso/README.md`](iso/README.md).
 
 ## Reverting
 

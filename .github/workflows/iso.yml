@@ -39,9 +39,8 @@ jobs:
           EOF
           sed -i 's|^SigLevel.*|SigLevel = Optional TrustAll|' /etc/pacman.conf
           pacman -Syu --noconfirm --needed --disable-download-timeout \
-            git github-cli sudo curl mkinitcpio squashfs-tools limine \
-            dosfstools mtools libisoburn shellcheck artools-base \
-            meson ninja hwdata
+            git github-cli sudo mkinitcpio squashfs-tools limine \
+            dosfstools mtools libisoburn shellcheck artools-base
 
       - name: Checkout (with tags for pkgver/pkgrel)
         uses: actions/checkout@v6
@@ -50,7 +49,7 @@ jobs:
           # workflow_dispatch must build the requested tag, not master.
           ref: ${{ github.event.inputs.tag || github.ref_name }}
 
-      - name: Prepare unprivileged builder (makepkg refuses root)
+      - name: Prepare unprivileged builder
         run: |
           useradd -m builder 2>/dev/null || true
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
@@ -58,19 +57,16 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE"
 
       - name: Build ISO
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          # build.sh lives with the ISO project and reads the session sources
-          # from SESSION_SRC_DIR (the checkout, not the local $HOME path). Packages and
-          # mkarchiso scratch must stay outside the checkout; the ISO itself
-          # could go to iso/out/, but CI keeps all artifacts under /tmp.
+          # build.sh lives with the ISO project; SESSION_SRC_DIR selects the
+          # checkout output location (not the local $HOME path). The Cosmalia
+          # packages come from the signed public repository. mkarchiso scratch
+          # must stay outside the checkout; CI keeps all artifacts under /tmp.
           su builder -s /bin/bash -c "cd '$GITHUB_WORKSPACE/iso' && \
             SESSION_SRC_DIR='$GITHUB_WORKSPACE' \
             COSMALIA_BROWSER='ungoogled-chromium' \
-            ISO_REPO_DIR='/tmp/cosmalia-iso-repo' \
             ISO_OUT_DIR='/tmp/cosmalia-iso-out' \
             ISO_WORK_DIR='/tmp/cosmalia-iso-work' ./build.sh"
 
@@ -94,11 +90,19 @@ jobs:
           grep -q '^ungoogled-chromium ' "$P"
           grep -q '^cosmalia-session-dinit ' "$P"
           grep -q '^greetd ' "$P"
-          # The compositor comes from the pinned local cosmic-comp-traffic
-          # build, never from the repo's cosmic-comp package.
+          # The compositor comes from the signed [cosmalia] repository, never
+          # from the Artix cosmic-comp package.
           grep -q '^cosmic-comp-traffic ' "$P"
           ! grep -q '^cosmic-comp ' "$P"
-          echo 'ISO verification passed: Artix-only packages, 2 Limine entries'
+          # The live image and installed system must keep the signed Cosmalia
+          # repository configured for cosmalia-session-dinit and
+          # cosmic-comp-traffic, with its signing key shipped.
+          R="$W/x86_64/airootfs"
+          grep -q '^\[cosmalia\]' "$R/etc/pacman.conf"
+          grep -q '^Server *= *https://grigio.github.io/cosmalia-repo/x86_64$' \
+            "$R/etc/pacman.conf"
+          test -f "$R/etc/pacman.d/cosmalia-repo.gpg"
+          echo 'ISO verification passed: Artix + signed [cosmalia] packages, 2 Limine entries'
 
       - name: Attach ISO to release
         env:

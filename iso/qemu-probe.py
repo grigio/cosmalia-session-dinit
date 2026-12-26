@@ -193,6 +193,15 @@ def main():
                  contains("cosmalia-session-dinit", "cosmic-comp-traffic",
                           "noctalia", "greetd", "greetd-tuigreet", "alacritty",
                           "cosmic-settings"), 20),
+                ("cosmalia repo configured",
+                 "grep -A3 '^\\[cosmalia\\]' /etc/pacman.conf; "
+                 "test -f /etc/pacman.d/cosmalia-repo.gpg && echo KEYFILE_OK; "
+                 "pacman-key --list-keys "
+                 "2CA9C0157338039326B8EBA5F346B6CF0A04CDCF 2>&1 | head -6",
+                 lambda out: "[cosmalia]" in out
+                 and "https://grigio.github.io/cosmalia-repo/x86_64" in out
+                 and "KEYFILE_OK" in out
+                 and "2CA9C0157338039326B8EBA5F346B6CF0A04CDCF" in out, 20),
                 ("browser package", browser_cmd, browser_expect, 20),
                 ("browser libs",
                  "b=$(command -v chromium || command -v ungoogled-chromium"

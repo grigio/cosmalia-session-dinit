@@ -1,12 +1,15 @@
 # Cosmalia live ISO (Artix Linux / dinit)
 
-Self-contained build project, living in the checkout at `iso/`. It builds the
-package from `SESSION_SRC_DIR`, which defaults to the repository containing
-this script. Build scratch (`local-repo/`, mkarchiso work dir) defaults to
-`/tmp/opencode/...` and stays outside the checkout, but the finished ISO goes
-to the **project's `iso/out/`** (gitignored, and chowned back to the invoking
-user). `build.sh` refuses to put packages or scratch inside `SRC_DIR` or at
-unsafe paths such as `/`, `$HOME` or `/tmp` itself.
+Self-contained build project, living in the checkout at `iso/`. It installs
+`cosmalia-session-dinit` and `cosmic-comp-traffic` from the signed public
+[Cosmalia package repository](https://github.com/grigio/cosmalia-repo) rather
+than building or downloading those packages directly. The mkarchiso work dir
+defaults to `/tmp/opencode/...` and stays outside the checkout, while the
+finished ISO goes to the **project's `iso/out/`** (gitignored, and chowned back
+to the invoking user). `SESSION_SRC_DIR` only selects the project/output
+location; it defaults to the repository containing this script. `build.sh`
+refuses to put scratch inside `SRC_DIR` or at unsafe paths such as `/`, `$HOME`
+or `/tmp` itself.
 
 A minimal **Artix Linux** live ISO that boots with **dinit** (no systemd) and
 drops straight into the Cosmalia desktop (`cosmic-comp` + Noctalia). The login
@@ -19,18 +22,19 @@ which is based on CachyOS + systemd + gtkgreet.
 
 ## What is in it
 
-- Artix `system` / `world` / `galaxy` repos only, plus local `[cosmalia]`. No
-  Arch repositories or packages; `mkarchiso` is vendored in `iso/tools/`.
+- Artix `system` / `world` / `galaxy` repos plus the signed public `[cosmalia]`
+  repository. No Arch repositories or packages; `mkarchiso` is vendored in
+  `iso/tools/`.
 - Mainline Artix `linux` kernel, vendored Artix live initramfs hooks, Intel/AMD
   microcode, **Limine for both UEFI and BIOS** (normal + `copytoram=y` entries).
 - `dinit`, `userspawn-dinit` (per-user dinit manager), `elogind-dinit`,
   `dbus-dinit` + `dbus-dinit-user`, `greetd` + `greetd-dinit` + `greetd-tuigreet`.
-- `cosmalia-session-dinit` built from this checkout and `cosmic-comp-traffic`
-  from the pinned `epoch-1.12.0` release, both served from a local pacman
-  repository; `noctalia`, portals, pipewire, polkit, NetworkManager, Alacritty,
-  `cosmic-files` and Octopi come from the repos. Older compositor builds declared
-  `systemd-libs`; `build.sh` keeps a compatibility rewrite to `libelogind` at
-  build time (a no-op for the pinned release, see below).
+- `cosmalia-session-dinit` and `cosmic-comp-traffic` come from the signed
+  [`[cosmalia]` repository](https://github.com/grigio/cosmalia-repo)
+  (`https://grigio.github.io/cosmalia-repo/x86_64`); `noctalia`, portals,
+  pipewire, polkit, NetworkManager, Alacritty, `cosmic-files` and Octopi come
+  from the Artix repos. Both the live image and the installed system keep the
+  repository configured and its signing key trusted so updates come from there.
 - **Browser:** `ungoogled-chromium` from Artix galaxy (fallback `firefox`).
   The chosen package is written into `packages.x86_64` and pinned in the
   Noctalia dock. Override with `COSMALIA_BROWSER=<pkg>`. `cosmic-screenshot`
@@ -67,14 +71,15 @@ which is based on CachyOS + systemd + gtkgreet.
 ## Build
 
 Host packages: `mkinitcpio`, `squashfs-tools`, `limine`, `dosfstools`, `mtools`,
-`libisoburn`, `base-devel` (`makepkg`, `repo-add`). `mkarchiso` is vendored, so
-neither the `archiso` nor the `grub`/`syslinux` packages are needed. `limine`
-supplies the BIOS/UEFI El Torito images for the ISO and the `limine bios-install`
-command that build.sh runs on the finished image.
+`libisoburn`, and `artools-base` (`basestrap`, `artix-chroot`) on Artix (or
+`pacstrap`/`arch-chroot` elsewhere). `mkarchiso` is vendored, so neither the
+`archiso` nor the `grub`/`syslinux` packages are needed. `limine` supplies the
+BIOS/UEFI El Torito images for the ISO and the `limine bios-install` command
+that build.sh runs on the finished image.
 
 ```sh
 cd ~/Code/cosmalia-session-dinit/iso
-SESSION_SRC_DIR=~/Code/cosmalia-session-dinit ./build.sh
+./build.sh
 ```
 
 Outputs:
@@ -82,19 +87,15 @@ Outputs:
 - `~/Code/cosmalia-session-dinit/iso/out/cosmalia-artix-dinit-<version>-x86_64.iso`
   — lives **in the project** and is gitignored (`/iso/out/`). mkarchiso writes
   it as root; `build.sh` chowns it back to you.
-- `<ISO_REPO_DIR>` — local pacman repository with `cosmalia-session-dinit`
-  (default `/tmp/opencode/cosmalia-session-dinit-iso/local-repo`)
 - `iso/pkg-cache/` — gitignored pacman cache, reused across rebuilds and
-  chowned back to the invoking user. `build.sh` also reuses the repacked
-  `cosmic-comp-traffic` package from the local repo while its source hash is
-  unchanged.
+  chowned back to the invoking user.
 
 Nothing is installed on the host: only `mkarchiso` runs via `sudo`. `build.sh`
 works on a copy of `profile/` in `ISO_WORK_DIR` and wipes it first (mkarchiso's
 `_run_once` markers otherwise reuse stale artifacts). Environment overrides:
-`ISO_REPO_DIR`, `ISO_OUT_DIR`, `ISO_WORK_DIR`, `ISO_PKG_CACHE`, `COSMALIA_BROWSER`.
-The work dir must have several GiB free; if `/tmp` is a small tmpfs, use a disk
-path, e.g. `ISO_WORK_DIR=~/iso-build/work ISO_REPO_DIR=~/iso-build/local-repo`.
+`ISO_OUT_DIR`, `ISO_WORK_DIR`, `ISO_PKG_CACHE`, `COSMALIA_BROWSER`, and
+`SESSION_SRC_DIR` (output base). The work dir must have several GiB free; if
+`/tmp` is a small tmpfs, use a disk path, e.g. `ISO_WORK_DIR=~/iso-build/work`.
 `build.sh` injects a build-only `CacheDir` pointing at `iso/pkg-cache` so pacman
 never reuses stale packages from the host cache. The cache survives the work-dir
 wipe, which is what makes rebuilds fast; set `ISO_PKG_CACHE` to move it
@@ -102,36 +103,26 @@ elsewhere. CI pins `COSMALIA_BROWSER=ungoogled-chromium` to skip the browser
 probe's extra database sync.
 
 The **build-time** pacman.conf uses `SigLevel = Never` and a single mirror per
-repo: the build host may not trust (or has an outdated copy of) the Artix
-signing keys, and mixing mirrors can pair a package with the wrong `.sig`.
-Downloads still come from HTTPS official mirrors. The **live image** keeps
-`SigLevel = Required DatabaseOptional` and
-`customize_airootfs.sh` initialises and populates the Artix keyring inside the
-chroot, so `pacman -Syu` verifies signatures normally.
+Artix repo: the build host may not trust (or has an outdated copy of) the
+signing keys, and mixing mirrors can pair a package with the wrong `.sig`. The
+signed Cosmalia database and packages are fetched over HTTPS from GitHub Pages.
+The **live image** uses `SigLevel = Required DatabaseOptional`, ships the
+Cosmalia public key at `/etc/pacman.d/cosmalia-repo.gpg`, and
+`customize_airootfs.sh` initialises the keyring, populates Artix keys, and runs
+`pacman-key --add`/`--lsign-key` for the Cosmalia key, so `pacman -Syu` verifies
+both Artix and `[cosmalia]` signatures normally. `cosmalia-postinstall` keeps
+the `[cosmalia]` section and key trust in the installed system for
+`cosmalia-session-dinit` and `cosmic-comp-traffic` updates.
 
 A build host with a newer libalpm writes `%INSTALLED_DB%` into every local
 package database record; the Artix pacman in the image warns on every call.
 `customize_airootfs.sh` strips that key from `/var/lib/pacman/local/*/desc`.
 
-`cosmic-comp-traffic` is downloaded from the pinned release (`epoch-1.12.0`)
-into `packages/`; `build.sh` discovers the newest published asset dynamically
-because older builds are pruned from the release (override with
-`COSMIC_COMP_PKG` or `COSMIC_COMP_TAG`). Set `COSMIC_COMP_SHA256` — or drop a
-`<asset>.sha256` sidecar next to a local package — to verify the download
-against a published checksum. `build.sh` also rewrites any `.PKGINFO`
-dependency `systemd-libs` to `libelogind`: Artix has no `systemd-libs`, and the
-compositor has no direct `libsystemd` need — its `libseat` is linked against
-`libelogind` on Artix. The pinned release does not declare `systemd-libs`, so
-this is currently a no-op.
-
-The pinned compositor build links against `libdisplay-info.so.4`
-(libdisplay-info 0.4.0), while Artix's repositories still ship the 0.3.0
-soname. `build.sh` therefore builds the official 0.4.0 release from
-`libdisplay-info/PKGBUILD` (needs `meson`, `ninja` and `hwdata`) into the
-local `[cosmalia]` repository. Without it `cosmic-comp` exits immediately
-with "libdisplay-info.so.4: cannot open shared object file", the autologin
-session ends, and greetd falls back to the tuigreet login prompt. When Artix
-ships 0.4.0 or newer, pacman prefers the official package automatically.
+`cosmic-comp-traffic` links against `libdisplay-info.so.4` (0.4.0), which Artix
+`world` now ships; `build.sh` verifies the library is present in the live root.
+Earlier cargo builds declared `systemd-libs`, which Artix does not ship; the
+repository package is already built for Artix and no build-time repacking is
+needed.
 
 ## Bootloader: Limine everywhere
 
@@ -193,10 +184,13 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
     module is omitted because it calls `systemd-machine-id-setup`), builds a
     normal initramfs for `/boot/vmlinuz-linux`, enables dinit services
     (`dbus`, `logind`, `NetworkManager`, `greetd`, serial getty, `chronyd`,
-    `zramen`) and removes the live-only `qemu-guest-agent` packages plus the
-    `qemu-ga` symlink copied with the squashfs,
-    deletes `liveuser`, removes any empty `~/.config/dinit.d/boot` left by
-    Calamares' skel copy, and rewrites greetd autologin for the new user.
+    `zramen`), keeps the signed `[cosmalia]` repository configured with its key
+    trusted so `cosmalia-session-dinit` and `cosmic-comp-traffic` update from
+    it, verifies both packages are installed, removes the live-only
+    `qemu-guest-agent` packages plus the `qemu-ga` symlink copied with the
+    squashfs, deletes `liveuser`, removes any empty `~/.config/dinit.d/boot`
+    left by Calamares' skel copy, and rewrites greetd autologin for the new
+    user.
   - The image also ships a real `~/.config/dinit.d/boot` in skel and a patched
     `/etc/xdg/userspawn/userspawnrc` that force-installs it at login. Without
     this the user `boot` service is empty and **no** boot.d units start:
@@ -330,7 +324,7 @@ polling loops if either tool is missing.
 
 ```
 cosmalia-session-dinit/iso/   # in the git checkout; also mirrored in /tmp
-├── build.sh          # builds the local package + the ISO
+├── build.sh          # builds the ISO using Artix + signed [cosmalia] repos
 ├── test.sh           # headless QEMU (OVMF/UEFI) verification
 ├── test-bios.sh      # headless QEMU (SeaBIOS) verification of Limine BIOS
 ├── test-installer-full.sh  # full installer + installed-disk test
@@ -346,7 +340,7 @@ cosmalia-session-dinit/iso/   # in the git checkout; also mirrored in /tmp
 ├── profile/
 │   ├── profiledef.sh
 │   ├── packages.x86_64
-│   ├── pacman.conf                # template; @REPO_DIR@ substituted by build.sh
+│   ├── pacman.conf                # build-time pacman.conf (Artix + [cosmalia])
 │   ├── mirrorlist-artix
 │   ├── limine/limine.conf         # BIOS+UEFI menu (mkarchiso substitutes tokens)
 │   └── airootfs/                  # copied into the image before pacstrap

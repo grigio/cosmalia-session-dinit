@@ -97,26 +97,33 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 
 ## Live ISO / build
 
-- **Artix only:** `system`/`world`/`galaxy` + local `[cosmalia]`. No Arch repos
-  or packages. `mkarchiso` is vendored in `iso/tools/` and prefers Artix
+- **Artix + signed Cosmalia repo:** `system`/`world`/`galaxy` plus
+  `[cosmalia]` from `https://grigio.github.io/cosmalia-repo/x86_64`. No Arch
+  repos or packages. `mkarchiso` is vendored in `iso/tools/` and prefers Artix
   `basestrap`/`artix-chroot` (`artools-base`) over `pacstrap`/`arch-chroot`.
 - **Official packages first:** use Artix packages (including dinit service
-  packages) over AUR/AURIS copies; build a local `[cosmalia]` package only when
-  no Artix package exists. Example: zram swap uses `zramen` + `zramen-dinit`
-  from `[galaxy]`; the service ships disabled, so `customize_airootfs.sh`
-  enables it in `boot.d` with config/sysctl defaults and `cosmalia-postinstall`
-  re-asserts the symlink on the installed system.
-- **Local repo priority:** `[cosmalia]` must be listed before the Artix repos in
-  `iso/profile/pacman.conf`. pacman takes a duplicate package name from the
-  first repo listed, regardless of version, so putting `[cosmalia]` last lets
-  an older Artix package shadow a local one.
-- **Runtime sonames:** pinned local binaries (e.g. `cosmic-comp-traffic`) can
-  link against newer sonames than Artix ships. Keep a compatibility package
-  under `iso/<name>/PKGBUILD` built into `[cosmalia]`, add its build tools to
-  the `build.sh` checks and the CI bootstrap, and verify the required libraries
-  exist in the live root. A missing soname makes `cosmic-comp` exit, the
-  autologin session end, and greetd fall back to tuigreet; inspect `ldd` in the
-  built root and `/run/user/1000/cosmalia-session.log`.
+  packages) over AUR/AURIS copies. Example: zram swap uses `zramen` +
+  `zramen-dinit` from `[galaxy]`; the service ships disabled, so
+  `customize_airootfs.sh` enables it in `boot.d` with config/sysctl defaults
+  and `cosmalia-postinstall` re-asserts the symlink on the installed system.
+- **Cosmalia packages from the repo:** `cosmalia-session-dinit` and
+  `cosmic-comp-traffic` are pulled from the signed public `[cosmalia]`
+  repository, not built or downloaded directly by `iso/build.sh`. The public
+  key is shipped at `iso/profile/airootfs/etc/pacman.d/cosmalia-repo.gpg`
+  (fingerprint `2CA9C0157338039326B8EBA5F346B6CF0A04CDCF`);
+  `customize_airootfs.sh` imports and locally signs it in the live keyring, and
+  `cosmalia-postinstall` re-asserts the `[cosmalia]` pacman.conf section and key
+  trust so installed systems update both packages from the repository.
+- **Repo priority:** `[cosmalia]` is listed before the Artix repos in both
+  `iso/profile/pacman.conf` (build-time) and `iso/profile/airootfs/etc/pacman.conf`
+  (live/installed). pacman takes a duplicate package name from the first repo
+  listed, regardless of version.
+- **Runtime sonames:** `cosmic-comp-traffic` links against
+  `libdisplay-info.so.4`; Artix `world` ships libdisplay-info 0.4.0, and
+  `build.sh` verifies the library exists in the live root. A missing soname
+  makes `cosmic-comp` exit, the autologin session end, and greetd fall back to
+  tuigreet; inspect `ldd` in the built root and
+  `/run/user/1000/cosmalia-session.log`.
 - Boot chain: initramfs → `switch_root /sbin/init` (→ `dinit-init`) → dinit →
   greetd + tuigreet on vt1 → autologin `liveuser` → `/usr/bin/cosmalia-session`
   → user dinit `cosmalia-session.target`.
@@ -145,9 +152,9 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - Flash with `dd bs=1M conv=nocreat oflag=direct`; verify read-back SHA-256.
 - CI: `.github/workflows/iso.yml` builds on `v*` tags and attaches the ISO
   (`--clobber`); it checks the two generated Limine entries in
-  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.2**. It
-  adds the local libdisplay-info 0.4.0 compatibility package, puts `[cosmalia]`
-  before Artix repos, removes qemu-guest-agent from installed systems, and
-  refreshes the README.
-  cosmic-comp-traffic is pinned at `epoch-1.12.0` and `build.sh` discovers the
-  newest asset.
+  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.2**.
+  Live ISOs and installed systems use the signed public `[cosmalia]` repository
+  for `cosmalia-session-dinit` and `cosmic-comp-traffic`, configure it in
+  `/etc/pacman.conf`, and trust its key. The ISO build no longer builds local
+  packages or bundles a libdisplay-info compatibility package; Artix now
+  ships libdisplay-info 0.4.0.
