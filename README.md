@@ -13,7 +13,7 @@ It is available in two forms:
 - **Cosmalia Linux**: a standalone, installable x86-64 live ISO with an offline Calamares installer and Limine (BIOS and UEFI). Download it from the [Releases page](https://github.com/grigio/cosmalia-session-dinit/releases).
 - **Cosmalia Session** (`cosmalia-session-dinit`): the same desktop packaged as an XDG session for existing Artix Linux installations running dinit.
 
-The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus the signed [`[cosmalia]` package repository](https://github.com/grigio/cosmalia-repo), which provides `cosmalia-session-dinit` and `cosmic-comp-traffic`. For the systemd variant on Arch Linux/CachyOS, see [cosmalia-session](https://github.com/grigio/cosmalia-session).
+The live image uses only Artix repositories (`system`, `world`, `galaxy`) plus the signed [`[cosmalia]` package repository](https://github.com/grigio/cosmalia-repo), which provides `cosmalia-session-dinit`, `cosmic-comp-traffic` and `tinyasr-blood`. For the systemd variant on Arch Linux/CachyOS, see [cosmalia-session](https://github.com/grigio/cosmalia-session).
 
 ## Project at a glance
 
@@ -61,7 +61,7 @@ sudo sync
 
 The Limine menu offers a normal entry and a safe `copytoram=y` entry for slow USB media. The live image autologins as `liveuser` into Cosmalia. To install, launch **Install Cosmalia** from the application menu or run `cosmalia-installer`. The offline installer copies the running system to disk and sets up Limine and dinit; no network connection is required.
 
-The image includes the Artix kernel, firmware and microcode, dinit services, greetd/tuigreet, cosmic-comp-traffic, Noctalia, COSMIC Settings, cosmic-files, Alacritty, ungoogled-chromium, Octopi, cosmic-screenshot, fastfetch, portals, NetworkManager, PipeWire/WirePlumber, chrony, zramen and Calamares. See [`iso/README.md`](iso/README.md) for build and hardware details.
+The image includes the Artix kernel, firmware and microcode, dinit services, greetd/tuigreet, cosmic-comp-traffic, Noctalia, COSMIC Settings, cosmic-files, Alacritty, ungoogled-chromium, Octopi, cosmic-screenshot, fastfetch, tinyasr-blood with wtype, portals, NetworkManager, PipeWire/WirePlumber, chrony, zramen and Calamares. See [`iso/README.md`](iso/README.md) for build and hardware details.
 
 ### Session package
 
@@ -178,7 +178,7 @@ dinitctl --user catlog cosmic-settings-daemon     # settings daemon log
 ## Building from source
 
 - **Session package:** `makepkg -fi` (see `PKGBUILD` for version overrides and CI flags).
-- **Live ISO:** `cd iso && ./build.sh` (pulls `cosmalia-session-dinit` and `cosmic-comp-traffic` from the signed `[cosmalia]` repository). Host requirements, environment overrides, test scripts and layout are in [`iso/README.md`](iso/README.md).
+- **Live ISO:** `cd iso && ./build.sh` (pulls the Cosmalia packages from the signed `[cosmalia]` repository). Host requirements, environment overrides, test scripts and layout are in [`iso/README.md`](iso/README.md).
 
 ## Reverting
 

@@ -61,8 +61,8 @@ fi
 pacman-key --init
 pacman-key --populate artix
 
-# Trust the signed [cosmalia] repository key so cosmalia-session-dinit and
-# cosmic-comp-traffic verify in the live session and on the installed system.
+# Trust the signed [cosmalia] repository key so the Cosmalia packages verify
+# in the live session and on the installed system.
 cosmalia_key=/etc/pacman.d/cosmalia-repo.gpg
 cosmalia_fpr=2CA9C0157338039326B8EBA5F346B6CF0A04CDCF
 [[ -f "$cosmalia_key" ]] || {

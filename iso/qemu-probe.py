@@ -188,10 +188,12 @@ def main():
                  "cat /run/user/1000/cosmalia-session.log || echo MISSING",
                  contains("cosmalia:"), 20),
                 ("packages",
-                 "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia "
-                 "greetd greetd-tuigreet alacritty cosmic-settings 2>&1",
+                 "pacman -Q cosmalia-session-dinit cosmic-comp-traffic "
+                 "tinyasr-blood wtype noctalia greetd greetd-tuigreet "
+                 "alacritty cosmic-settings 2>&1",
                  contains("cosmalia-session-dinit", "cosmic-comp-traffic",
-                          "noctalia", "greetd", "greetd-tuigreet", "alacritty",
+                          "tinyasr-blood", "wtype", "noctalia", "greetd",
+                          "greetd-tuigreet", "alacritty",
                           "cosmic-settings"), 20),
                 ("cosmalia repo configured",
                  "grep -A3 '^\\[cosmalia\\]' /etc/pacman.conf; "

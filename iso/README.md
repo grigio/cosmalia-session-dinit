@@ -1,9 +1,9 @@
 # Cosmalia live ISO (Artix Linux / dinit)
 
 Self-contained build project, living in the checkout at `iso/`. It installs
-`cosmalia-session-dinit` and `cosmic-comp-traffic` from the signed public
-[Cosmalia package repository](https://github.com/grigio/cosmalia-repo) rather
-than building or downloading those packages directly. The mkarchiso work dir
+`cosmalia-session-dinit`, `cosmic-comp-traffic` and `tinyasr-blood` from the
+signed public [Cosmalia package repository](https://github.com/grigio/cosmalia-repo)
+rather than building or downloading those packages directly. The mkarchiso work dir
 defaults to `/tmp/opencode/...` and stays outside the checkout, while the
 finished ISO goes to the **project's `iso/out/`** (gitignored, and chowned back
 to the invoking user). `SESSION_SRC_DIR` only selects the project/output
@@ -29,12 +29,13 @@ which is based on CachyOS + systemd + gtkgreet.
   microcode, **Limine for both UEFI and BIOS** (normal + `copytoram=y` entries).
 - `dinit`, `userspawn-dinit` (per-user dinit manager), `elogind-dinit`,
   `dbus-dinit` + `dbus-dinit-user`, `greetd` + `greetd-dinit` + `greetd-tuigreet`.
-- `cosmalia-session-dinit` and `cosmic-comp-traffic` come from the signed
-  [`[cosmalia]` repository](https://github.com/grigio/cosmalia-repo)
-  (`https://grigio.github.io/cosmalia-repo/x86_64`); `noctalia`, portals,
-  pipewire, polkit, NetworkManager, Alacritty, `cosmic-files` and Octopi come
-  from the Artix repos. Both the live image and the installed system keep the
-  repository configured and its signing key trusted so updates come from there.
+- `cosmalia-session-dinit`, `cosmic-comp-traffic` and `tinyasr-blood` come from
+  the signed [`[cosmalia]` repository](https://github.com/grigio/cosmalia-repo)
+  (`https://grigio.github.io/cosmalia-repo/x86_64`); `wtype` (global caret
+  typing for `tinyasr-blood`), `noctalia`, portals, pipewire, polkit,
+  NetworkManager, Alacritty, `cosmic-files` and Octopi come from the Artix
+  repos. Both the live image and the installed system keep the repository
+  configured and its signing key trusted so updates come from there.
 - **Browser:** `ungoogled-chromium` from Artix galaxy (fallback `firefox`).
   The chosen package is written into `packages.x86_64` and pinned in the
   Noctalia dock. Override with `COSMALIA_BROWSER=<pkg>`. `cosmic-screenshot`
@@ -111,8 +112,8 @@ Cosmalia public key at `/etc/pacman.d/cosmalia-repo.gpg`, and
 `customize_airootfs.sh` initialises the keyring, populates Artix keys, and runs
 `pacman-key --add`/`--lsign-key` for the Cosmalia key, so `pacman -Syu` verifies
 both Artix and `[cosmalia]` signatures normally. `cosmalia-postinstall` keeps
-the `[cosmalia]` section and key trust in the installed system for
-`cosmalia-session-dinit` and `cosmic-comp-traffic` updates.
+the `[cosmalia]` section and key trust in the installed system for the
+Cosmalia package updates.
 
 A build host with a newer libalpm writes `%INSTALLED_DB%` into every local
 package database record; the Artix pacman in the image warns on every call.
@@ -185,8 +186,8 @@ Two Artix-specific details differ from the CachyOS/systemd reference:
     normal initramfs for `/boot/vmlinuz-linux`, enables dinit services
     (`dbus`, `logind`, `NetworkManager`, `greetd`, serial getty, `chronyd`,
     `zramen`), keeps the signed `[cosmalia]` repository configured with its key
-    trusted so `cosmalia-session-dinit` and `cosmic-comp-traffic` update from
-    it, verifies both packages are installed, removes the live-only
+    trusted so the Cosmalia packages update from it, verifies they and `wtype`
+    are installed, removes the live-only
     `qemu-guest-agent` packages plus the `qemu-ga` symlink copied with the
     squashfs, deletes `liveuser`, removes any empty `~/.config/dinit.d/boot`
     left by Calamares' skel copy, and rewrites greetd autologin for the new
@@ -250,8 +251,10 @@ greetd and Noctalia are all running. Fixes shipped in this image:
   features by default; on real hardware the boot stalled right after the
   `overlayfs: "xino" feature enabled` message. A live RAM overlay needs none
   of them.
-- `mesa` (i915/xe/radeonsi DRI drivers) and `pciutils` (for `lspci -nnk`) are
-  installed explicitly; on QEMU only Mesa's software rasteriser was needed.
+- `mesa` (i915/xe/radeonsi DRI drivers), `vulkan-intel` / `vulkan-radeon` +
+  `vulkan-swrast` (Vulkan drivers for `tinyasr-blood`/wgpu; Artix splits them
+  out of `mesa`) and `pciutils` (for `lspci -nnk`) are installed explicitly;
+  on QEMU only Mesa's software rasteriser is needed.
 - A udev rule gives the `video` group access to `/dev/dri/*` as a fallback for
   the brief window before elogind registers an active seat.
 - The Limine menu forces text mode (`graphics: no`) and the kernel keeps

@@ -171,13 +171,13 @@ def main():
              "ls -d /home/$u/Desktop /home/$u/Downloads /home/$u/Pictures 2>&1 || true",
              lambda out: "XDG_DESKTOP_DIR" in out and "No such file" not in out),
             ("packages",
-             "pacman -Q cosmalia-session-dinit cosmic-comp-traffic noctalia "
-             "greetd limine calamares cosmic-files zramen zramen-dinit "
-             "xdg-user-dirs 2>/dev/null",
+             "pacman -Q cosmalia-session-dinit cosmic-comp-traffic "
+             "tinyasr-blood wtype noctalia greetd limine calamares "
+             "cosmic-files zramen zramen-dinit xdg-user-dirs 2>/dev/null",
              contains("cosmalia-session-dinit", "cosmic-comp-traffic",
-                      "noctalia", "greetd", "limine", "calamares",
-                      "cosmic-files", "zramen", "zramen-dinit",
-                      "xdg-user-dirs")),
+                      "tinyasr-blood", "wtype", "noctalia", "greetd",
+                      "limine", "calamares", "cosmic-files", "zramen",
+                      "zramen-dinit", "xdg-user-dirs")),
             ("cosmalia repo configured",
              "grep -A3 '^\\[cosmalia\\]' /etc/pacman.conf; "
              "test -f /etc/pacman.d/cosmalia-repo.gpg && echo KEYFILE_OK; "

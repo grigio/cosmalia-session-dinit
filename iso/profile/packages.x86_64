@@ -24,10 +24,12 @@ greetd
 greetd-dinit
 greetd-tuigreet
 
-# --- Cosmalia session and compositor (signed [cosmalia] repo) --------------
+# --- Cosmalia packages (signed [cosmalia] repo) ----------------------------
 cosmalia-session-dinit
 # cosmic-comp-traffic provides/replaces the Artix cosmic-comp package.
 cosmic-comp-traffic
+# Minimal real-time speech-to-text overlay (wgpu/Vulkan).
+tinyasr-blood
 # cosmalia-portals.conf pins FileChooser to the cosmic backend; disable its
 # D-Bus activation in customize_airootfs.sh (screenshots use the wlr backend).
 xdg-desktop-portal-cosmic
@@ -37,6 +39,13 @@ xdg-desktop-portal-cosmic
 # need the i915 / xe / radeonsi DRI drivers shipped by mesa. Pull it in
 # explicitly so a dependency change cannot silently drop hardware rendering.
 mesa
+# tinyasr-blood depends on the virtual vulkan-driver package. Artix splits
+# Mesa's Vulkan drivers into separate packages; list the supported AMD/Intel
+# hardware drivers plus software rendering for QEMU so pacman does not resolve
+# that dependency to nvidia-utils.
+vulkan-intel
+vulkan-radeon
+vulkan-swrast
 # lspci -nnk is used by cosmalia-session's DRM diagnostics on real hardware.
 pciutils
 
@@ -51,6 +60,8 @@ cosmic-screenshot
 # fastfetch is a small system-info tool used from the terminal/dock.
 fastfetch
 alacritty
+# Global caret typing for tinyasr-blood (listed as an optdepend there).
+wtype
 
 # browser line (ungoogled-chromium from Artix galaxy) is appended by build.sh
 

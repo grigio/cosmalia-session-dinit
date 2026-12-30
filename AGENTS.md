@@ -106,14 +106,18 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
   `zramen-dinit` from `[galaxy]`; the service ships disabled, so
   `customize_airootfs.sh` enables it in `boot.d` with config/sysctl defaults
   and `cosmalia-postinstall` re-asserts the symlink on the installed system.
-- **Cosmalia packages from the repo:** `cosmalia-session-dinit` and
-  `cosmic-comp-traffic` are pulled from the signed public `[cosmalia]`
-  repository, not built or downloaded directly by `iso/build.sh`. The public
-  key is shipped at `iso/profile/airootfs/etc/pacman.d/cosmalia-repo.gpg`
+- **Cosmalia packages from the repo:** `cosmalia-session-dinit`,
+  `cosmic-comp-traffic` and `tinyasr-blood` are pulled from the signed public
+  `[cosmalia]` repository, not built or downloaded directly by `iso/build.sh`.
+  `wtype` (from Artix) is the partner package for `tinyasr-blood` global caret
+  typing. `tinyasr-blood` depends on virtual `vulkan-driver`; Artix's `mesa`
+  does not provide it, so `packages.x86_64` explicitly lists `vulkan-intel`,
+  `vulkan-radeon` and `vulkan-swrast` (otherwise pacman picks `nvidia-utils`).
+  The public key is shipped at `iso/profile/airootfs/etc/pacman.d/cosmalia-repo.gpg`
   (fingerprint `2CA9C0157338039326B8EBA5F346B6CF0A04CDCF`);
   `customize_airootfs.sh` imports and locally signs it in the live keyring, and
   `cosmalia-postinstall` re-asserts the `[cosmalia]` pacman.conf section and key
-  trust so installed systems update both packages from the repository.
+  trust so installed systems update the Cosmalia packages from the repository.
 - **Repo priority:** `[cosmalia]` is listed before the Artix repos in both
   `iso/profile/pacman.conf` (build-time) and `iso/profile/airootfs/etc/pacman.conf`
   (live/installed). pacman takes a duplicate package name from the first repo
@@ -154,7 +158,6 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
   (`--clobber`); it checks the two generated Limine entries in
   `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.3**.
   Live ISOs and installed systems use the signed public `[cosmalia]` repository
-  for `cosmalia-session-dinit` and `cosmic-comp-traffic`, configure it in
-  `/etc/pacman.conf`, and trust its key. The ISO build no longer builds local
-  packages or bundles a libdisplay-info compatibility package; Artix now
-  ships libdisplay-info 0.4.0.
+  for the Cosmalia packages, configure it in `/etc/pacman.conf`, and trust its
+  key. The ISO build no longer builds local packages or bundles a
+  libdisplay-info compatibility package; Artix now ships libdisplay-info 0.4.0.

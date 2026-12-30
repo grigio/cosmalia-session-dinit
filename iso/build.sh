@@ -221,7 +221,8 @@ log "Verified Artix live hooks and cosmalia_bootlog are registered in the initra
 
 # ---------------------------------------------------------------------------
 # 3b. Verify the handoff after switch_root: /sbin/init must be dinit, and the
-#     launcher + user dinit units from cosmalia-session-dinit must be present.
+#     launcher + user dinit units from cosmalia-session-dinit plus tinyasr-blood
+#     and wtype must be present.
 #     A broken /sbin/init is indistinguishable from an initramfs hang unless
 #     it is checked here.
 # ---------------------------------------------------------------------------
@@ -234,6 +235,8 @@ for target in sbin/init usr/bin/init; do
     }
 done
 for required in usr/bin/cosmalia-session \
+                usr/bin/tinyasr-blood \
+                usr/bin/wtype \
                 etc/dinit.d/user/cosmalia-session.target \
                 etc/dinit.d/user/noctalia \
                 etc/dinit.d/user/cosmic-settings-daemon \
@@ -257,13 +260,13 @@ grep -q '^Server *= *https://grigio.github.io/cosmalia-repo/x86_64$' \
     echo "live /etc/pacman.conf does not point [cosmalia] at the public repository" >&2
     exit 1
 }
-for pkg in cosmalia-session-dinit cosmic-comp-traffic; do
+for pkg in cosmalia-session-dinit cosmic-comp-traffic tinyasr-blood; do
     compgen -G "$live_root/var/lib/pacman/local/$pkg-*" >/dev/null || {
         echo "$pkg was not installed from the [cosmalia] repository" >&2
         exit 1
     }
 done
-log "Verified /sbin/init -> dinit, cosmalia-session-dinit units, and [cosmalia] repo config in the live root"
+log "Verified /sbin/init -> dinit, cosmalia-session-dinit units, Cosmalia packages, and [cosmalia] repo config in the live root"
 
 # mkarchiso runs as root, so the ISO and the package cache would otherwise be
 # root-owned in the checkout. Hand both back to the invoking user (both paths

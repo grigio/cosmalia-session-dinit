@@ -89,14 +89,16 @@ jobs:
           ! grep -qiE 'archlinux|extra/' "$P"
           grep -q '^ungoogled-chromium ' "$P"
           grep -q '^cosmalia-session-dinit ' "$P"
+          grep -q '^tinyasr-blood ' "$P"
+          grep -q '^wtype ' "$P"
           grep -q '^greetd ' "$P"
           # The compositor comes from the signed [cosmalia] repository, never
           # from the Artix cosmic-comp package.
           grep -q '^cosmic-comp-traffic ' "$P"
           ! grep -q '^cosmic-comp ' "$P"
           # The live image and installed system must keep the signed Cosmalia
-          # repository configured for cosmalia-session-dinit and
-          # cosmic-comp-traffic, with its signing key shipped.
+          # repository configured for the Cosmalia packages, with its signing
+          # key shipped.
           R="$W/x86_64/airootfs"
           grep -q '^\[cosmalia\]' "$R/etc/pacman.conf"
           grep -q '^Server *= *https://grigio.github.io/cosmalia-repo/x86_64$' \
