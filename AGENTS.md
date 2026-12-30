@@ -156,7 +156,7 @@ Systemd → dinit: `Wants=` → `depends-ms:`, `Requires=` → `depends-on:`,
 - Flash with `dd bs=1M conv=nocreat oflag=direct`; verify read-back SHA-256.
 - CI: `.github/workflows/iso.yml` builds on `v*` tags and attaches the ISO
   (`--clobber`); it checks the two generated Limine entries in
-  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.7.3**.
+  `$WORK_DIR/iso/boot/limine/limine.conf`. Current release: **v1.8.0**.
   Live ISOs and installed systems use the signed public `[cosmalia]` repository
   for the Cosmalia packages, configure it in `/etc/pacman.conf`, and trust its
   key. The ISO build no longer builds local packages or bundles a
